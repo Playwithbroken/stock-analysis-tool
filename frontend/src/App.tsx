@@ -1799,6 +1799,30 @@ function AppContent() {
           const topAlert = combinedAlerts[0];
           const isShort = topAlert?.trade_direction === "SHORT";
           const isLong = topAlert?.trade_direction === "LONG";
+          const formatAlertText = (rawText?: string) => {
+            if (!rawText) return "";
+            const cleaned = stripDisplayEmojis(rawText)
+              .replace(/[─━—]{2,}/g, "·")
+              .replace(/Abruf:\s*\/orb\b.*$/i, "")
+              .replace(/\s+/g, " ")
+              .trim();
+            return cleaned.replace(/\$\s*(\d+(?:[.,]\d+)?)/g, (_match, numStr) => {
+              const val = parseFloat(String(numStr).replace(",", "."));
+              return Number.isFinite(val) ? formatPrice(val, undefined, "USD") : _match;
+            });
+          };
+          const extractedAlertTickers = (() => {
+            const set = new Set<string>();
+            if (topAlert?.ticker) set.add(String(topAlert.ticker).trim().toUpperCase());
+            const msgText = String(topAlert?.message || "");
+            const matches = msgText.match(/\b([A-Z]{2,5}(?:\.[A-Z]{1,2})?)(?=\s*:\s*\$)/g) || [];
+            for (const m of matches) {
+              if (!["HIGH", "LOW", "ORB", "SCAN", "LONG", "SHORT"].includes(m)) {
+                set.add(m);
+              }
+            }
+            return Array.from(set).slice(0, 3);
+          })();
           return (
             <div className="mb-4 space-y-2">
               {topAlert ? (
@@ -1820,23 +1844,23 @@ function AppContent() {
                       >
                         {isShort ? "LIVE SHORT-SIGNAL" : isLong ? "LIVE LONG-SIGNAL" : "LIVE PUSH-SIGNAL"}
                       </span>
-                      <span className="text-xs font-extrabold">{stripDisplayEmojis(topAlert.title)}</span>
+                      <span className="text-xs font-extrabold">{formatAlertText(topAlert.title)}</span>
                       {typeof topAlert.reaction_pct === "number" && Math.abs(topAlert.reaction_pct) >= 0.2 ? (
                         <span className={`text-xs font-black ${topAlert.reaction_pct >= 0 ? "text-emerald-600 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400"}`}>
                           ({topAlert.reaction_pct >= 0 ? "+" : ""}{topAlert.reaction_pct.toFixed(2)}% Live)
                         </span>
                       ) : null}
                     </div>
-                    <p className="mt-1 line-clamp-2 text-xs text-slate-700 dark:text-slate-200">{stripDisplayEmojis(topAlert.message)}</p>
+                    <p className="mt-1 line-clamp-2 text-xs text-slate-700 dark:text-slate-200">{formatAlertText(topAlert.message)}</p>
                     {topAlert.entry_trigger ? (
                       <div className="mt-1 flex flex-wrap items-center gap-3 text-[11px] font-bold">
-                        <span>Trigger: {stripDisplayEmojis(topAlert.entry_trigger)}</span>
-                        {typeof topAlert.stop_loss === "number" ? <span>Stop: {formatPrice(topAlert.stop_loss)}</span> : null}
-                        {typeof topAlert.target_1 === "number" ? <span>Ziel 1: {formatPrice(topAlert.target_1)}</span> : null}
+                        <span>Trigger: {formatAlertText(topAlert.entry_trigger)}</span>
+                        {typeof topAlert.stop_loss === "number" ? <span>Stop: {formatPrice(topAlert.stop_loss, undefined, "USD")}</span> : null}
+                        {typeof topAlert.target_1 === "number" ? <span>Ziel 1: {formatPrice(topAlert.target_1, undefined, "USD")}</span> : null}
                       </div>
                     ) : null}
                   </div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     {browserPushPermission === "default" ? (
                       <button
                         type="button"
@@ -1846,18 +1870,19 @@ function AppContent() {
                         Browser-Push aktivieren
                       </button>
                     ) : null}
-                    {topAlert.ticker ? (
+                    {extractedAlertTickers.map((sym) => (
                       <button
+                        key={sym}
                         type="button"
                         onClick={() => {
                           setActiveTab("analyze");
-                          handleSearch(String(topAlert.ticker));
+                          handleSearch(sym);
                         }}
-                        className="rounded-xl bg-slate-900 px-3 py-1.5 text-[11px] font-extrabold text-white hover:bg-black dark:bg-white dark:text-slate-950"
+                        className="rounded-xl border border-slate-300/80 bg-slate-900 px-3 py-1.5 text-[11px] font-semibold text-white transition-colors hover:bg-black dark:border-white/15 dark:bg-white/10 dark:text-slate-100 dark:hover:bg-white/20"
                       >
-                        {topAlert.ticker} handeln / Chart
+                        {sym} öffnen ↗
                       </button>
-                    ) : null}
+                    ))}
                     <button
                       type="button"
                       onClick={() => setDismissedAlertIds((prev) => [...prev, String(topAlert.id)])}

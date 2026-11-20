@@ -299,8 +299,19 @@ h6,
   min-width: 0;
   max-width: 100%;
   overflow-x: auto;
-  scrollbar-width: thin;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
   overscroll-behavior-x: contain;
+}
+.header-movers-scroll::-webkit-scrollbar,
+.header-favorites-tape::-webkit-scrollbar,
+.ticker-marquee-wrap::-webkit-scrollbar {
+  display: none;
+}
+.header-favorites-tape,
+.ticker-marquee-wrap {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
 }
 .header-movers-scroll:focus-within .ticker-marquee-track {
   animation-play-state: paused;

@@ -198,6 +198,9 @@ export default function AnalysisResult({
     changePct: number;
     label: string;
   } | null>(null);
+  const [activeSection, setActiveSection] = React.useState<
+    "all" | "chart" | "valuation" | "financials" | "insiders" | "news"
+  >("all");
   const { formatPrice, formatCompactMoney } = useCurrency();
   const sourceCurrency = data.price_data?.currency || "USD";
   const formatStockPrice = (val: number) => formatPrice(val, undefined, sourceCurrency);
@@ -792,6 +795,51 @@ export default function AnalysisResult({
             initialPrice={price_data?.current_price}
           />
 
+          {/* Dossier Section Filter & Quick Navigation Bar */}
+          <div className="surface-panel sticky top-[4.5rem] z-30 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-black/8 bg-white/90 px-3.5 py-2.5 shadow-sm backdrop-blur-md dark:border-white/10 dark:bg-[#141416]/90">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="mr-1.5 text-[10px] font-extrabold uppercase tracking-[0.16em] text-slate-400 dark:text-slate-500">
+                Fokus:
+              </span>
+              {(
+                [
+                  { id: "all", label: "Alle Module" },
+                  { id: "chart", label: "Chart & Trading" },
+                  { id: "valuation", label: "DCF & Bewertung" },
+                  { id: "financials", label: "Finanzen & Qualität" },
+                  { id: "insiders", label: "Insider & Smart Money" },
+                  { id: "news", label: "Debatte & News" },
+                ] as const
+              ).map((tab) => {
+                const isActive = activeSection === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setActiveSection(tab.id)}
+                    className={`h-7 rounded-lg px-2.5 text-[11px] font-bold transition-all ${
+                      isActive
+                        ? "bg-slate-900 text-white shadow-sm dark:bg-emerald-500/20 dark:text-emerald-300 dark:ring-1 dark:ring-emerald-500/40"
+                        : "text-slate-600 hover:bg-black/5 dark:text-slate-300 dark:hover:bg-white/10"
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                );
+              })}
+            </div>
+            {activeSection !== "all" && (
+              <button
+                type="button"
+                onClick={() => setActiveSection("all")}
+                className="text-[10px] font-bold uppercase tracking-wider text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
+              >
+                Filter zurücksetzen
+              </button>
+            )}
+          </div>
+
+          {(activeSection === "all" || activeSection === "financials") && (
           <section className="surface-panel rounded-[1.7rem] border border-black/8 p-5 sm:p-6">
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div>
@@ -870,6 +918,7 @@ export default function AnalysisResult({
               </div>
             ) : null}
           </section>
+          )}
 
           {alertModalOpen ? (
             <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/40 px-4 backdrop-blur-md dark:bg-black/65" role="presentation">
@@ -934,7 +983,7 @@ export default function AnalysisResult({
           ) : null}
 
           {/* Risk Audit */}
-          {data.risk_audit && (
+          {(activeSection === "all" || activeSection === "financials") && data.risk_audit && (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div
                 className={`rounded-2xl border p-6 transition-all ${data.risk_audit.red_flags.length > 0 ? "bg-red-500/5 border-red-500/20 shadow-lg shadow-red-500/5" : "bg-emerald-500/5 border-emerald-500/20"}`}
@@ -975,10 +1024,12 @@ export default function AnalysisResult({
           )}
 
           {/* Price Chart */}
-          <PriceChart ticker={data.ticker} onStatsUpdate={handleStatsUpdate} />
+          {(activeSection === "all" || activeSection === "chart") && (
+            <PriceChart ticker={data.ticker} onStatsUpdate={handleStatsUpdate} />
+          )}
 
           {/* Bull vs. Bear Debate Engine */}
-          {data.bull_bear_debate && (
+          {(activeSection === "all" || activeSection === "news") && data.bull_bear_debate && (
             <BullBearDebate
               debate={data.bull_bear_debate}
               ticker={data.ticker}
@@ -987,7 +1038,7 @@ export default function AnalysisResult({
           )}
 
           {/* Interactive DCF & Fair-Value Rechner */}
-          {data.dcf_valuation && (
+          {(activeSection === "all" || activeSection === "valuation") && data.dcf_valuation && (
             <DCFValuationModel
               initialData={data.dcf_valuation}
               ticker={data.ticker}
@@ -998,7 +1049,7 @@ export default function AnalysisResult({
           )}
 
           {/* Insider & Superinvestor Radar */}
-          {data.insider_radar && (
+          {(activeSection === "all" || activeSection === "insiders") && data.insider_radar && (
             <InsiderSuperinvestorRadar
               data={data.insider_radar}
               ticker={data.ticker}
@@ -1008,13 +1059,16 @@ export default function AnalysisResult({
           )}
 
           {/* Options & Stillhalter-Strategie Scanner */}
-          <OptionsIncomeScanner
-            ticker={data.ticker}
-            currentPrice={data.price_data?.current_price}
-            currency={data.price_data?.currency}
-            defaultIvPct={data.volatility?.volatility_annual}
-          />
+          {(activeSection === "all" || activeSection === "chart") && (
+            <OptionsIncomeScanner
+              ticker={data.ticker}
+              currentPrice={data.price_data?.current_price}
+              currency={data.price_data?.currency}
+              defaultIvPct={data.volatility?.volatility_annual}
+            />
+          )}
 
+          {(activeSection === "all" || activeSection === "valuation") && (
           <section className="surface-panel rounded-[2rem] p-5 sm:p-7">
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div>
@@ -1119,9 +1173,10 @@ export default function AnalysisResult({
               </div>
             </div>
           </section>
+          )}
 
           {/* ETF Analysis Section */}
-          {data.etf_analysis && (
+          {(activeSection === "all" || activeSection === "valuation") && data.etf_analysis && (
             <ETFComparison
               analysis={data.etf_analysis}
               onSelectTicker={onSelectTicker}
@@ -1129,6 +1184,7 @@ export default function AnalysisResult({
           )}
 
           {/* Metrics Grid */}
+          {(activeSection === "all" || activeSection === "valuation" || activeSection === "financials") && (
           <div className="analysis-secondary-grid grid grid-cols-2 gap-3 md:grid-cols-4 md:gap-4">
             <MetricCard
               label="Market Cap"
@@ -1151,8 +1207,9 @@ export default function AnalysisResult({
               trend="up"
             />
           </div>
+          )}
 
-          {earningsHistory.length > 0 && (
+          {(activeSection === "all" || activeSection === "financials") && earningsHistory.length > 0 && (
             <section className="surface-panel rounded-[1.6rem] p-5">
               <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
                 <div>
@@ -1227,7 +1284,7 @@ export default function AnalysisResult({
             </section>
           )}
 
-          {businessQualityChecks.length > 0 && (
+          {(activeSection === "all" || activeSection === "financials") && businessQualityChecks.length > 0 && (
             <section className="surface-panel rounded-[1.6rem] p-5">
               <div className="mb-4">
                 <div className="text-[11px] font-extrabold uppercase tracking-[0.22em] text-slate-500 dark:text-neutral-400">
@@ -1265,7 +1322,7 @@ export default function AnalysisResult({
             </section>
           )}
 
-          {annualFinancials.length > 0 && (
+          {(activeSection === "all" || activeSection === "financials") && annualFinancials.length > 0 && (
             <section className="surface-panel rounded-[1.6rem] p-5">
               <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
                 <div>
@@ -1346,6 +1403,7 @@ export default function AnalysisResult({
           )}
 
           {/* Specialized Analysis (Potential & Rebound) */}
+          {(activeSection === "all" || activeSection === "insiders" || activeSection === "chart") && (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
             {data.potential && (
               <div className="glass-card rounded-2xl border-t-4 border-emerald-600/40 p-6">
@@ -1384,8 +1442,10 @@ export default function AnalysisResult({
               </div>
             )}
           </div>
+          )}
 
           {/* Detailed Analysis Blocks */}
+          {(activeSection === "all" || activeSection === "financials") && (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
             {Object.entries(analysis).map(([key, section]: [string, any]) => (
               <div
@@ -1423,8 +1483,10 @@ export default function AnalysisResult({
               </div>
             ))}
           </div>
+          )}
 
           {/* Performance Grid */}
+          {(activeSection === "all" || activeSection === "chart") && (
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
             {[
               { label: "1 Woche", value: price_data?.change_1w },
@@ -1447,8 +1509,11 @@ export default function AnalysisResult({
               </div>
             ))}
           </div>
+          )}
 
-          <NewsFeed news={news} />
+          {(activeSection === "all" || activeSection === "news") && (
+            <NewsFeed news={news} />
+          )}
 
           <div className="surface-panel rounded-xl p-6">
             <p className="text-slate-500 text-sm text-center">

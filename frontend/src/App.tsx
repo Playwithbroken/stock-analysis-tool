@@ -1946,78 +1946,39 @@ function AppContent() {
               </Suspense>
             </ErrorBoundary>
 
-            <section className="surface-panel dashboard-command-panel dashboard-guide-panel hidden rounded-[1.5rem] p-4 sm:block sm:p-5">
-              <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_auto] xl:items-center">
-                <div className="min-w-0">
-                  <div className="text-[11px] font-extrabold uppercase tracking-[0.22em] text-slate-500 dark:text-slate-400">
-                    Lesereihenfolge
-                  </div>
-                  <h2 className="mt-1 max-w-4xl text-2xl text-slate-900 dark:text-white sm:text-3xl">
-                    Erst Entscheidung, dann Marktbild, dann Details.
-                  </h2>
-                  <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-600 dark:text-slate-300">
-                    Die Übersicht fasst Entscheidungen zusammen. Tiefe Listen liegen im Bereich Märkte,
-                    einzelne Werte in Analyse und Positionen im Portfolio.
-                  </p>
-                  <div className="mt-4 flex flex-wrap items-center gap-2">
-                    <div className={`rounded-full border px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-[0.14em] ${
-                      headerRealtimeConnected
-                        ? "border-emerald-500/20 bg-emerald-500/10 text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-400"
-                        : "border-amber-500/20 bg-amber-500/10 text-amber-700 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-400"
-                    }`}>
-                      Daten {headerStatusLabel}
-                    </div>
-                    {globalBrief?.macro_regime ? (
-                      <div className="rounded-full border border-amber-500/20 bg-amber-500/10 px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-[0.14em] text-amber-700 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-400">
-                        Regime {macroRegimeLabel}
-                      </div>
-                    ) : null}
-                  </div>
+            <section className="surface-panel dashboard-command-panel dashboard-guide-panel hidden rounded-2xl px-4 py-3 sm:block">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex min-w-0 flex-wrap items-center gap-2">
+                  <span className="text-[10px] font-bold uppercase tracking-[0.18em] text-slate-500 dark:text-slate-400">
+                    Marktstatus
+                  </span>
+                  <span className={`rounded-md border px-2 py-0.5 text-[10px] font-bold uppercase tracking-[0.12em] ${
+                    headerRealtimeConnected
+                      ? "border-emerald-500/25 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400"
+                      : "border-amber-500/25 bg-amber-500/10 text-amber-700 dark:text-amber-400"
+                  }`}>
+                    Daten: {headerStatusLabel}
+                  </span>
+                  {globalBrief?.macro_regime ? (
+                    <span className="rounded-md border border-amber-500/25 bg-amber-500/10 px-2 py-0.5 text-[10px] font-bold uppercase tracking-[0.12em] text-amber-700 dark:text-amber-400">
+                      Regime: {macroRegimeLabel}
+                    </span>
+                  ) : null}
                 </div>
-                {globalBrief?.macro_regime ? (() => {
-                  const r = (globalBrief.macro_regime || "").toLowerCase();
-                  const isOn = r.includes("risk-on") || r.includes("on");
-                  const isOff = r.includes("risk-off") || r.includes("off");
-                  const icon = isOn ? "UP" : isOff ? "DOWN" : "FLAT";
-                  const cls = isOn
-                    ? "border-emerald-500/20 bg-emerald-500/10 text-emerald-700"
-                    : isOff
-                      ? "border-red-500/20 bg-red-500/10 text-red-700"
-                      : "border-amber-500/20 bg-amber-500/10 text-amber-700";
-                  return (
-                    <div className={`hidden rounded-full border ${cls} px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-[0.14em]`}>
-                      {icon} {macroRegimeLabel}
+                <div className="flex flex-wrap items-center gap-2">
+                  {briefCommandStats.map(([label, value, tone]) => (
+                    <div key={String(label)} className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[10px] font-bold uppercase tracking-[0.1em] ${tone}`}>
+                      <span className="opacity-75">{label}</span>
+                      <span className="font-mono text-xs font-extrabold">{value}</span>
                     </div>
-                  );
-                })() : null}
-                <div className="rounded-[1.25rem] border border-black/8 bg-white/72 p-3 shadow-[0_12px_28px_rgba(17,24,39,0.05)] dark:border-white/10 dark:bg-white/5">
-                  <div className="flex items-center justify-between gap-3">
-                    <div>
-                      <div className="text-[10px] font-extrabold uppercase tracking-[0.2em] text-slate-500 dark:text-slate-400">
-                        Kurzstatus
-                      </div>
-                      <div className="mt-1 text-sm font-bold text-slate-900 dark:text-white">
-                        Entscheidung / Markt / Briefing
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setIsChatOpen(true)}
-                      className="rounded-full bg-[#101114] px-3 py-2 text-[10px] font-extrabold uppercase tracking-[0.14em] text-white transition-colors hover:bg-black dark:bg-white dark:text-slate-950 dark:hover:bg-slate-200"
-                    >
-                      Broker Freund
-                    </button>
-                  </div>
-                  <div className="mt-3 grid grid-cols-5 gap-2">
-                    {briefCommandStats.map(([label, value, tone]) => (
-                      <div key={String(label)} className={`rounded-[1rem] border p-2 text-center ${tone}`}>
-                        <div className="text-lg font-black leading-none">{value}</div>
-                        <div className="mt-1 truncate text-[8px] font-extrabold uppercase tracking-[0.12em]">
-                          {label}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
+                  ))}
+                  <button
+                    type="button"
+                    onClick={() => setIsChatOpen(true)}
+                    className="rounded-lg bg-[#101114] px-3 py-1.5 text-[10px] font-bold uppercase tracking-[0.14em] text-white transition-colors hover:bg-black dark:bg-white dark:text-slate-950 dark:hover:bg-slate-200"
+                  >
+                    Broker Freund
+                  </button>
                 </div>
               </div>
             </section>

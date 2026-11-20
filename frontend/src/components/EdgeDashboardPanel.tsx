@@ -830,10 +830,10 @@ export default function EdgeDashboardPanel({
               </button>
             </div>
           </div>
-          <h2 className="mt-2 text-2xl font-semibold tracking-tight text-slate-950 dark:text-white sm:text-3xl">
+          <h2 className="mt-1.5 text-lg font-semibold tracking-tight text-slate-950 dark:text-white sm:text-xl">
             Was jetzt handeln, beobachten oder meiden?
           </h2>
-          <p className="mt-2 text-sm font-normal leading-6 text-slate-600 dark:text-slate-300">
+          <p className="mt-1 text-xs font-normal leading-5 text-slate-500 dark:text-slate-400 sm:text-sm">
             {experienceMode === "beginner"
               ? "Einsteiger-Ansicht aktiv: Klare Ampel-Signale mit exaktem Einstieg, unserem -0.25R Atmungs-Puffer (damit du vor dem großen Anstieg nicht unnötig ausgestoppt wirst) und festen Gewinnzielen."
               : "Scoreboard, Morning Brief, Portfolio, Lernkurve und Marktregime werden hier zu einer priorisierten Arbeitsliste verdichtet."}

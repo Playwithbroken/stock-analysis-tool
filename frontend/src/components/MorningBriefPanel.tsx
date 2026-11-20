@@ -651,108 +651,115 @@ export default function MorningBriefPanel({
           {" "}Ein mögliches Setup muss zuerst alle Paper-Gates bestehen.
         </div>
       </div>
-      <section className="surface-panel relative overflow-hidden rounded-[2.5rem] p-6 sm:p-8">
-        
-        
-
-        <div className="relative flex flex-wrap items-center gap-2">
-          <span className="rounded-full bg-[var(--accent-soft)] px-3 py-1 text-[11px] font-extrabold uppercase tracking-[0.22em] text-[var(--accent)]">
-            Morning Brief
-          </span>
-          {(() => {
-            const rs = regimeStyle(brief.macro_regime);
-            return (
-              <span className={`rounded-full border ${rs.border} ${rs.bg} px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-[0.14em] ${rs.text}`}>
-                {rs.icon} {formatRegimeLabel(brief.macro_regime)}
-              </span>
-            );
-          })()}
-          <span className="rounded-full border border-black/8 bg-white/70 px-3 py-1 text-[11px] font-bold uppercase tracking-[0.18em] text-slate-500">
-            Focus {selectedRegion}
-          </span>
+      <section className="surface-panel relative overflow-hidden rounded-2xl p-4 sm:p-5">
+        {/* Top Metadata Bar: Regime + Focus + Freshness */}
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-black/6 pb-3 dark:border-white/8">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-[10px] font-bold uppercase tracking-[0.18em] text-slate-500 dark:text-slate-400">
+              Morning Brief
+            </span>
+            <span className="text-slate-300 dark:text-slate-600">&middot;</span>
+            {(() => {
+              const rs = regimeStyle(brief.macro_regime);
+              return (
+                <span className={`inline-flex items-center gap-1.5 rounded-md border ${rs.border} ${rs.bg} px-2 py-0.5 text-[10px] font-bold uppercase tracking-[0.12em] ${rs.text}`}>
+                  <span className="h-1.5 w-1.5 rounded-full bg-current" />
+                  {formatRegimeLabel(brief.macro_regime)}
+                </span>
+              );
+            })()}
+            <span className="rounded-md border border-black/8 bg-black/[0.03] px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-600 dark:border-white/10 dark:bg-white/5 dark:text-slate-300">
+              {selectedRegion}
+            </span>
+          </div>
+          <div className="flex items-center gap-2 text-[10px] font-semibold text-slate-500 dark:text-slate-400">
+            <span className={realtimeConnected ? "text-emerald-600 dark:text-emerald-400" : ""}>
+              {realtimeConnected ? "Live" : "Snapshot"}
+            </span>
+            {quality?.age_minutes != null ? (
+              <span>&middot; vor {quality.age_minutes} Min.</span>
+            ) : null}
+          </div>
         </div>
-        <div className="relative mt-5 grid gap-6 xl:grid-cols-[1.15fr_0.85fr]">
-          <div>
-            <h2 className="text-4xl text-slate-900 sm:text-5xl">
-              {brief.headline}
-            </h2>
-            <p className="mt-4 max-w-3xl text-base leading-7 text-slate-600">
+
+        {/* Clean Single Headline + Bias Callout (No Duplicate Wall of Text) */}
+        <div className="mt-3.5">
+          <h2 className="text-lg font-semibold leading-snug tracking-tight text-slate-900 dark:text-white sm:text-xl">
+            {brief.headline}
+          </h2>
+          {brief.opening_bias ? (
+            <p className="mt-2.5 border-l-2 border-slate-300 pl-3 text-xs leading-relaxed text-slate-600 dark:border-cyan-400/60 dark:text-slate-300 sm:text-sm">
               {brief.opening_bias}
             </p>
-          </div>
-          <div className="rounded-[1.8rem] border border-black/6 bg-white/80 p-5 shadow-xs dark:border-white/10 dark:bg-white/5">
-            <div className="text-[11px] font-extrabold uppercase tracking-[0.22em] text-slate-500">
-              Opening Read
-            </div>
-            {quality ? (
-              <div className={`mt-3 inline-flex rounded-full px-3 py-1 text-[10px] text-[10px] font-semibold uppercase tracking-[0.16em] text-slate-500 dark:text-slate-400 ${qualityReady ? "bg-emerald-500/10 text-emerald-700" : "bg-amber-500/10 text-amber-700"}`}>
-                {qualityReady ? "Briefing bereit" : "Briefing teilweise"} / {quality.score}/100
-              </div>
-            ) : null}
-            {quality ? (
-              <div className={`mt-2 inline-flex rounded-full px-3 py-1 text-[10px] font-extrabold uppercase tracking-[0.12em] ${freshnessTone}`}>
-                {freshnessLabel}
-              </div>
-            ) : null}
-            <div className="mt-3 text-sm leading-7 text-slate-700">
-              {brief.headline}
-            </div>
-            <div className="mt-4 rounded-[1rem] border border-black/8 bg-[var(--accent-soft)] px-3 py-2 text-[11px] font-bold uppercase tracking-[0.14em] text-[var(--accent)]">
-              {brief.opening_bias}
-            </div>
-            {quality?.missing?.length ? (
-              <div className="mt-3 rounded-[0.9rem] border border-amber-500/20 bg-amber-500/6 px-3 py-2 text-[11px] text-slate-600 dark:text-slate-300">
-                Datenluecken: {quality.missing.slice(0, 3).join(" / ")}
-              </div>
-            ) : null}
-            {deferredLayers.length ? (
-              <div className="mt-2 rounded-[0.9rem] border border-sky-500/20 bg-sky-500/8 px-3 py-2 text-[11px] text-slate-600 dark:text-slate-300">
-                Fast Mode: {deferredLayers.slice(0, 4).join(" / ")} werden nachgeladen.
-              </div>
-            ) : null}
-          </div>
+          ) : null}
         </div>
 
-        <div className="mt-6 grid gap-4 md:grid-cols-3">
-          <div className="rounded-[1.6rem] border border-black/6 bg-white/80 p-5 shadow-xs dark:border-white/10 dark:bg-white/5">
-            <div className="text-[11px] font-extrabold uppercase tracking-[0.22em] text-slate-500">
-              Macro Score
-            </div>
-            <div className="mt-2 text-3xl font-black text-slate-900">
-              {brief.macro_score}
-            </div>
-          </div>
-          <div className="rounded-[1.6rem] border border-black/6 bg-white/80 p-5 shadow-xs dark:border-white/10 dark:bg-white/5">
-            <div className="text-[11px] font-extrabold uppercase tracking-[0.22em] text-slate-500">
-              Regime
-            </div>
-            <div className="mt-3">
-              {(() => {
-                const rs = regimeStyle(brief.macro_regime);
-                return (
-                  <span className={`inline-flex rounded-full border ${rs.border} ${rs.bg} px-3 py-1.5 text-[11px] text-[10px] font-semibold uppercase tracking-[0.16em] text-slate-500 dark:text-slate-400 ${rs.text}`}>
-                    {rs.icon} {formatRegimeLabel(brief.macro_regime)}
-                  </span>
-                );
-              })()}
-            </div>
-          </div>
-          <div className="rounded-[1.6rem] border border-black/6 bg-white/80 p-5 shadow-xs dark:border-white/10 dark:bg-white/5">
-            <div className="text-[11px] font-extrabold uppercase tracking-[0.22em] text-slate-500">
-              Aktualität
-            </div>
-            <div className="mt-2 text-lg font-black text-slate-900">
-              {formatBriefGenerated(brief.generated_at)}
-            </div>
-            {quality?.age_minutes != null ? (
-              <div className="mt-1 text-[11px] font-semibold text-slate-500">
-                aktualisiert vor {quality.age_minutes} Min.
+        {/* Visual Macro-Regime Meter (Defensiv <-> Offensiv) + Compact 3-Metric Strip */}
+        {(() => {
+          const rawScore = Number(brief.macro_score);
+          const scorePct = Number.isFinite(rawScore) ? Math.max(0, Math.min(100, rawScore)) : 50;
+          const barColor =
+            scorePct >= 60
+              ? "bg-emerald-500"
+              : scorePct <= 40
+                ? "bg-rose-500"
+                : "bg-amber-500";
+          return (
+            <div className="mt-4 rounded-xl border border-black/6 bg-slate-50/70 p-3 dark:border-white/8 dark:bg-white/[0.03]">
+              <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400">
+                <span>Defensiv (Risk-Off)</span>
+                <span className="font-mono text-xs font-bold text-slate-900 dark:text-white">
+                  Macro-Score {Number.isFinite(rawScore) ? `${rawScore} / 100` : "—"}
+                </span>
+                <span>Offensiv (Risk-On)</span>
               </div>
-            ) : null}
-            <div className={`mt-2 inline-flex rounded-full px-2 py-1 text-[10px] text-[10px] font-semibold uppercase tracking-[0.16em] text-slate-500 dark:text-slate-400 ${realtimeConnected ? "bg-emerald-500/10 text-emerald-700" : "bg-slate-500/10 text-slate-500"}`}>
-              {realtimeConnected ? "Kursstream live" : "Kurs-Snapshot"}
+              <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-white/10">
+                <div
+                  className={`h-full rounded-full transition-all duration-500 ${barColor}`}
+                  style={{ width: `${scorePct}%` }}
+                />
+              </div>
+
+              <div className="mt-3 grid grid-cols-3 gap-2 border-t border-black/6 pt-2.5 text-xs dark:border-white/8">
+                <div>
+                  <div className="text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-500 dark:text-slate-400">
+                    Briefing-Qualität
+                  </div>
+                  <div className="mt-0.5 font-mono text-sm font-bold text-slate-900 dark:text-white">
+                    {quality ? `${quality.score}/100` : "—"}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-500 dark:text-slate-400">
+                    Datenstand
+                  </div>
+                  <div className="mt-0.5 truncate text-xs font-bold text-slate-900 dark:text-white">
+                    {freshnessLabel || formatBriefGenerated(brief.generated_at)}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-500 dark:text-slate-400">
+                    Erstellt
+                  </div>
+                  <div className="mt-0.5 font-mono text-xs font-bold text-slate-900 dark:text-white">
+                    {formatBriefGenerated(brief.generated_at)}
+                  </div>
+                </div>
+              </div>
             </div>
+          );
+        })()}
+
+        {quality?.missing?.length || deferredLayers.length ? (
+          <div className="mt-2.5 flex flex-wrap gap-2 text-[11px] text-slate-500 dark:text-slate-400">
+            {quality?.missing?.length ? (
+              <span>Offen: {quality.missing.slice(0, 3).join(", ")}</span>
+            ) : null}
+            {deferredLayers.length ? (
+              <span>Nachladen: {deferredLayers.slice(0, 3).join(", ")}</span>
+            ) : null}
           </div>
+        ) : null}
         </div>
       </section>
 

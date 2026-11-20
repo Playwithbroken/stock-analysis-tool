@@ -1784,10 +1784,9 @@ export default function WorldMarketMap({
                 {dataCurrent ? "Regionaldaten aktuell" : "Ersatzansicht · Werte ausstehend"}
               </span>
             </div>
-            <h3 className="mt-2 text-3xl text-slate-900 dark:text-white sm:text-4xl">Globale Marktbewegungen über Nacht</h3>
-            <p className="mt-3 max-w-2xl text-sm leading-6 text-slate-600 dark:text-neutral-300">
-              Regionen, Makro-Ton, geopolitische Ereignisse und der Übergang bis zur US-Eröffnung
-              in einer kompakten Makro-Ansicht.
+            <h3 className="mt-1.5 text-xl font-semibold tracking-tight text-slate-900 dark:text-white sm:text-2xl">Globale Marktbewegungen</h3>
+            <p className="mt-1 max-w-2xl text-xs leading-5 text-slate-500 dark:text-neutral-400 sm:text-sm">
+              Regionen, Makro-Regime und geopolitische Treiber auf einen Blick.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Weltmarktregion auswählen">

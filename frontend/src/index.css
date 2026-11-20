@@ -207,9 +207,11 @@ h6,
 
 .app-shell-header {
   position: relative;
-  background: rgba(255, 255, 255, 0.85);
+  background: rgba(255, 255, 255, 0.84);
   border: 1px solid var(--line-subtle);
   box-shadow: var(--shadow-card);
+  backdrop-filter: blur(22px) saturate(150%);
+  -webkit-backdrop-filter: blur(22px) saturate(150%);
 }
 
 .app-shell-header::after {
@@ -260,7 +262,7 @@ h6,
 }
 
 .header-favorites-tape .ticker-marquee-track {
-  animation: ticker-marquee 28s linear infinite;
+  animation: ticker-marquee 42s linear infinite;
 }
 
 .header-favorites-tape:hover .ticker-marquee-track {
@@ -310,6 +312,24 @@ h6,
   scrollbar-width: none;
   -ms-overflow-style: none;
   overscroll-behavior-x: contain;
+  -webkit-mask-image: linear-gradient(
+    to right,
+    transparent 0px,
+    rgba(0, 0, 0, 0.35) 20px,
+    #000 60px,
+    #000 calc(100% - 60px),
+    rgba(0, 0, 0, 0.35) calc(100% - 20px),
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    to right,
+    transparent 0px,
+    rgba(0, 0, 0, 0.35) 20px,
+    #000 60px,
+    #000 calc(100% - 60px),
+    rgba(0, 0, 0, 0.35) calc(100% - 20px),
+    transparent 100%
+  );
 }
 .header-movers-scroll::-webkit-scrollbar,
 .header-favorites-tape::-webkit-scrollbar,
@@ -871,12 +891,13 @@ h6,
   cursor: not-allowed !important;
 }
 
-/* Header gradient — theme-aware */
-.header-gradient {
-  background: linear-gradient(180deg, rgba(250,248,243,0.98), rgba(250,248,243,0.94) 72%, rgba(250,248,243,0.82));
-}
-[data-theme="dark"] .header-gradient {
-  background: linear-gradient(180deg, rgba(18,18,20,0.98), rgba(18,18,20,0.94) 72%, rgba(18,18,20,0.82));
+/* Header gradient — floating island mode (transparent outer header) */
+.header-gradient,
+[data-theme="dark"] .header-gradient,
+[data-hud="terminal"] .header-gradient {
+  background: transparent !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
 }
 
 /* ── Dark mode: fix hardcoded Tailwind whites/slates ──────────────── */
@@ -1540,10 +1561,10 @@ h6,
 
 @keyframes ticker-marquee {
   0% {
-    transform: translateX(0);
+    transform: translate3d(0, 0, 0);
   }
   100% {
-    transform: translateX(-50%);
+    transform: translate3d(-50%, 0, 0);
   }
 }
 
@@ -1554,32 +1575,18 @@ h6,
 
 .ticker-marquee-wrap::before,
 .ticker-marquee-wrap::after {
-  content: "";
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  width: 40px;
-  z-index: 2;
-  pointer-events: none;
-}
-
-.ticker-marquee-wrap::before {
-  left: 0;
-  background: linear-gradient(90deg, rgba(250, 248, 243, 0.94), transparent);
-}
-
-.ticker-marquee-wrap::after {
-  right: 0;
-  background: linear-gradient(270deg, rgba(250, 248, 243, 0.94), transparent);
+  display: none !important;
 }
 
 .ticker-marquee-track {
   display: flex;
   align-items: center;
   gap: 0.65rem;
+  padding-right: 0.65rem;
   width: max-content;
-  animation: ticker-marquee 34s linear infinite;
+  animation: ticker-marquee 48s linear infinite;
   will-change: transform;
+  backface-visibility: hidden;
 }
 
 .ticker-marquee-wrap:hover .ticker-marquee-track {
@@ -1675,8 +1682,7 @@ h6,
 
 @media (max-width: 640px) {
   .header-gradient {
-    background:
-      linear-gradient(180deg, rgba(250, 248, 243, 0.96), rgba(250, 248, 243, 0.78) 72%, rgba(250, 248, 243, 0));
+    background: transparent !important;
   }
 
   .mobile-topbar-shell {
@@ -1983,7 +1989,7 @@ h6,
 }
 
 [data-hud="terminal"] .header-gradient {
-  background: rgba(6, 9, 15, 0.94) !important;
+  background: transparent !important;
 }
 
 [data-hud="terminal"] .app-shell-header {

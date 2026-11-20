@@ -5420,6 +5420,44 @@ class PaperTradingService:
         cash_available_value = round(max(0.0, equity - open_exposure_value), 2)
         capital_status = "ahead" if net_pnl_value > 0 else "behind" if net_pnl_value < 0 else "flat"
         realized_status = "ahead" if realized_value > 0 else "behind" if realized_value < 0 else "flat"
+        # German capital gains tax summary WITHOUT Sparer-Pauschbetrag (26.375% AbgSt + Soli + Verlusttopf only)
+        from src.performance_metrics import calculate_paper_trade_german_tax_step
+        loss_pool_running = 0.0
+        total_tax_paid_no_fb = 0.0
+        total_loss_pool_used = 0.0
+        realized_after_tax_total = 0.0
+        closed_sorted = sorted(
+            closed_trades,
+            key=lambda tr: str(tr.get("closed_at") or tr.get("opened_at") or ""),
+        )
+        for tr in closed_sorted:
+            pnl_val = float(tr.get("realized_pnl_value") or 0.0)
+            asset_cls = str(tr.get("asset_class") or "equity").strip().lower()
+            tf_pct = 30.0 if asset_cls == "etf" else 0.0
+            t_step = calculate_paper_trade_german_tax_step(
+                gross_pnl=pnl_val,
+                friction=0.0,  # Execution fill spread/slippage is already baked into realized_pnl_value
+                current_loss_pool=loss_pool_running,
+                current_freibetrag=0.0,  # Strictly without Sparer-Pauschbetrag
+                teilfreistellung_pct=tf_pct,
+            )
+            loss_pool_running = t_step["loss_pool_after"]
+            total_tax_paid_no_fb += t_step["tax_paid_eur"]
+            total_loss_pool_used += t_step["loss_pool_used"]
+            realized_after_tax_total += t_step["net_after_tax"]
+
+        german_tax = {
+            "tax_rate_pct": 26.375,
+            "freibetrag_applied": False,
+            "realized_before_tax": round(realized_value, 2),
+            "tax_paid_value": round(total_tax_paid_no_fb, 2),
+            "loss_pool_value": round(loss_pool_running, 2),
+            "loss_pool_used_value": round(total_loss_pool_used, 2),
+            "realized_after_tax_value": round(realized_after_tax_total, 2),
+            "net_pnl_after_tax_value": round(realized_after_tax_total + unrealized_value, 2),
+            "equity_after_tax_value": round(starting_capital + realized_after_tax_total + unrealized_value, 2),
+        }
+
         capital_flow = {
             "starting_capital_value": round(starting_capital, 2),
             "equity_value": equity,
@@ -5433,6 +5471,7 @@ class PaperTradingService:
             "realized_status": realized_status,
             "open_trade_count": len(open_trades),
             "closed_trade_count": len(closed_trades),
+            "german_tax": german_tax,
         }
         performance = build_trade_performance(closed_trades)
         risk_circuit = self._build_paper_risk_circuit(
@@ -5544,6 +5583,7 @@ class PaperTradingService:
             "cash_available_value": cash_available_value,
             "capital_status": capital_status,
             "capital_flow": capital_flow,
+            "german_tax": german_tax,
             "performance": performance,
             "risk_circuit": risk_circuit,
             "open_risk_value": open_risk_value,

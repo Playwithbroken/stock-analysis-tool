@@ -1131,11 +1131,31 @@ export default function PaperTradingPanel({ data, onAnalyze, onRefresh }: PaperT
               )}
             </div>
           </div>
-          <div className="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+          <div className="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
             <StatTile label="Startkapital" value={money(capitalFlow.starting_capital_value ?? demoAccount.starting_capital ?? DEFAULT_DEMO_CAPITAL, currency)} />
             <StatTile label="Jetzt investiert" value={money(capitalFlow.open_exposure_value ?? demoAccount.open_exposure_value, currency)} />
-            <StatTile label="Realisiert" value={money(capitalFlow.realized_pnl_value ?? demoAccount.realized_pnl_value, currency)} tone={(Number(capitalFlow.realized_pnl_value ?? demoAccount.realized_pnl_value ?? 0) > 0 ? "good" : Number(capitalFlow.realized_pnl_value ?? demoAccount.realized_pnl_value ?? 0) < 0 ? "bad" : "default") as any} />
-            <StatTile label="Netto-Ergebnis" value={`${money(capitalFlow.net_pnl_value ?? demoAccount.net_pnl_value, currency)} / ${formatPct(capitalFlow.net_pnl_pct ?? demoAccount.net_pnl_pct, 2, "0.00%")}`} tone={accountTone as any} />
+            <StatTile label="Realisiert (Brutto)" value={money(capitalFlow.realized_pnl_value ?? demoAccount.realized_pnl_value, currency)} tone={(Number(capitalFlow.realized_pnl_value ?? demoAccount.realized_pnl_value ?? 0) > 0 ? "good" : Number(capitalFlow.realized_pnl_value ?? demoAccount.realized_pnl_value ?? 0) < 0 ? "bad" : "default") as any} />
+            <StatTile label="Gesamt (Brutto)" value={`${money(capitalFlow.net_pnl_value ?? demoAccount.net_pnl_value, currency)} / ${formatPct(capitalFlow.net_pnl_pct ?? demoAccount.net_pnl_pct, 2, "0.00%")}`} tone={accountTone as any} />
+            {(() => {
+              const gt = capitalFlow.german_tax || demoAccount.german_tax;
+              const afterTaxVal = Number(gt?.realized_after_tax_value ?? capitalFlow.realized_pnl_value ?? 0);
+              const taxPaidVal = Number(gt?.tax_paid_value ?? 0);
+              const lossPoolVal = Number(gt?.loss_pool_value ?? 0);
+              return (
+                <>
+                  <StatTile
+                    label="Realisiert nach Steuer (26,375 %)"
+                    value={money(afterTaxVal, currency)}
+                    tone={(afterTaxVal > 0 ? "good" : afterTaxVal < 0 ? "bad" : "default") as any}
+                  />
+                  <StatTile
+                    label="Abgeltungsteuer / Verlusttopf"
+                    value={`Steuer -${money(taxPaidVal, currency)} · Topf ${money(lossPoolVal, currency)}`}
+                    tone={(lossPoolVal > 0 ? "warn" : "default") as any}
+                  />
+                </>
+              );
+            })()}
           </div>
           <div data-testid="paper-period-performance" className="mt-4 rounded-2xl border border-black/8 bg-black/[0.02] dark:border-white/10 dark:bg-white/5 p-4">
             <div className="flex flex-wrap items-start justify-between gap-3">

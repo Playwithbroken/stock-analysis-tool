@@ -115,7 +115,7 @@ export default function BrokerChat({
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
-  const [mobileSheetMode, setMobileSheetMode] = useState<"peek" | "full">("peek");
+  const [mobileSheetMode, setMobileSheetMode] = useState<"peek" | "full">("full");
   const [fabCompact, setFabCompact] = useState(false);
   const [createdAlerts, setCreatedAlerts] = useState<Record<string, boolean>>({});
   const [tradeCheckAmount, setTradeCheckAmount] = useState("2500");
@@ -160,7 +160,7 @@ export default function BrokerChat({
 
   useEffect(() => {
     if (isOpen) {
-      setMobileSheetMode("peek");
+      setMobileSheetMode("full");
     }
   }, [isOpen]);
 

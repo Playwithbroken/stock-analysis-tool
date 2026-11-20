@@ -861,38 +861,38 @@ export default function AnalysisResult({
             </div>
 
             <div className="mt-5 grid gap-3 lg:grid-cols-[0.75fr_1.25fr_1fr]">
-              <div className="rounded-2xl border border-black/8 bg-white/70 p-4 dark:border-white/10 dark:bg-white/5">
+              <div className="min-w-0 overflow-hidden rounded-2xl border border-black/8 bg-white/70 p-4 dark:border-white/10 dark:bg-white/5">
                 <div className="text-[10px] font-extrabold uppercase tracking-[0.18em] text-slate-500 dark:text-neutral-400">
                   Eignungsscore
                 </div>
                 <div className="mt-2 text-4xl font-black text-slate-950 dark:text-white">
                   {dataQuality.blocksDecision ? "--" : suitabilityLoading ? "..." : suitability?.suitability_score ?? "--"}
                 </div>
-                <div className="mt-1 text-xs font-semibold text-slate-500 dark:text-neutral-400">
+                <div className="mt-1 break-words text-xs font-semibold text-slate-500 [hyphens:auto] dark:text-neutral-400">
                   {localizeAnalysisLabel(assetClass)} / Risiko {localizeAnalysisLabel(inferredRiskLevel)}
                 </div>
               </div>
 
-              <div className="rounded-2xl border border-black/8 bg-white/70 p-4">
+              <div className="min-w-0 overflow-hidden rounded-2xl border border-black/8 bg-white/70 p-4">
                 <div className="text-[10px] font-extrabold uppercase tracking-[0.18em] text-slate-500">
                   Warum
                 </div>
                 <div className="mt-3 space-y-2">
                   {suitabilityReasons.map((reason, index) => (
-                    <div key={`${reason}-${index}`} className="text-sm font-semibold leading-6 text-slate-700">
+                    <div key={`${reason}-${index}`} className="break-words text-sm font-semibold leading-6 text-slate-700 [hyphens:auto]">
                       {normalizeGermanDisplayText(reason)}
                     </div>
                   ))}
                 </div>
               </div>
 
-              <div className="rounded-2xl border border-black/8 bg-white/70 p-4">
+              <div className="min-w-0 overflow-hidden rounded-2xl border border-black/8 bg-white/70 p-4">
                 <div className="text-[10px] font-extrabold uppercase tracking-[0.18em] text-slate-500">
                   Nächster Schritt
                 </div>
                 <div className="mt-3 space-y-2">
                   {(suitabilitySteps.length ? suitabilitySteps : ["Trigger, Positionsgröße und Invalidierung vor Umsetzung prüfen."]).map((step, index) => (
-                    <div key={`${step}-${index}`} className="text-sm font-semibold leading-6 text-slate-700">
+                    <div key={`${step}-${index}`} className="break-words text-sm font-semibold leading-6 text-slate-700 [hyphens:auto]">
                       {normalizeGermanDisplayText(step)}
                     </div>
                   ))}
@@ -1088,33 +1088,33 @@ export default function AnalysisResult({
               </div>
             </div>
 
-            <div className="mt-6 grid gap-4 xl:grid-cols-[1.05fr_0.95fr]">
+            <div className="mt-6 space-y-4">
               <div className="grid gap-4 md:grid-cols-3">
-                <div className="rounded-[1.5rem] border border-emerald-500/16 bg-emerald-500/8 p-4 dark:border-emerald-500/30 dark:bg-emerald-500/10">
+                <div className="min-w-0 overflow-hidden rounded-[1.5rem] border border-emerald-500/16 bg-emerald-500/8 p-4 dark:border-emerald-500/30 dark:bg-emerald-500/10">
                   <div className="text-[10px] font-extrabold uppercase tracking-[0.18em] text-emerald-700 dark:text-emerald-400">
                     Positives Szenario
                   </div>
-                  <p className="mt-3 text-sm leading-6 text-slate-700 dark:text-neutral-300">
+                  <p className="mt-3 break-words text-sm leading-6 text-slate-700 [hyphens:auto] dark:text-neutral-300">
                     {fundamentals?.revenue_growth && fundamentals.revenue_growth > 0
                       ? `Wachstum bleibt sichtbar (${formatRatioPercent(fundamentals.revenue_growth)} Umsatzwachstum), zudem spricht die positive Kurs- und Score-Struktur für selektive Stärke.`
                       : "Das positive Szenario braucht eine frische Umsatz- oder Margenbestätigung, sonst bleibt das Setup nur taktisch."}
                   </p>
                 </div>
-                <div className="rounded-[1.5rem] border border-amber-500/16 bg-amber-500/8 p-4 dark:border-amber-500/30 dark:bg-amber-500/10">
+                <div className="min-w-0 overflow-hidden rounded-[1.5rem] border border-amber-500/16 bg-amber-500/8 p-4 dark:border-amber-500/30 dark:bg-amber-500/10">
                   <div className="text-[10px] font-extrabold uppercase tracking-[0.18em] text-amber-700 dark:text-amber-400">
                     Basisszenario
                   </div>
-                  <p className="mt-3 text-sm leading-6 text-slate-700 dark:text-neutral-300">
+                  <p className="mt-3 break-words text-sm leading-6 text-slate-700 [hyphens:auto] dark:text-neutral-300">
                     {recommendation?.action
                       ? `Aktueller App-Case: ${localizeRecommendationAction(recommendation.action)}. Entscheidend ist, ob Trigger und nächster Ergebnis- oder Nachrichtenimpuls zusammenpassen.`
                       : "Neutrales Szenario: erst Preisreaktion und Datenbestätigung abwarten."}
                   </p>
                 </div>
-                <div className="rounded-[1.5rem] border border-red-500/16 bg-red-500/8 p-4 dark:border-red-500/30 dark:bg-red-500/10">
+                <div className="min-w-0 overflow-hidden rounded-[1.5rem] border border-red-500/16 bg-red-500/8 p-4 dark:border-red-500/30 dark:bg-red-500/10">
                   <div className="text-[10px] font-extrabold uppercase tracking-[0.18em] text-red-700 dark:text-red-400">
                     Negatives Szenario
                   </div>
-                  <p className="mt-3 text-sm leading-6 text-slate-700 dark:text-neutral-300">
+                  <p className="mt-3 break-words text-sm leading-6 text-slate-700 [hyphens:auto] dark:text-neutral-300">
                     {dossierRisks.length
                       ? dossierRisks.slice(0, 2).join(" ")
                       : "Das negative Szenario entsteht vor allem bei schwacher Anschlussdynamik, negativem Ausblick oder breiter Risikoaversion."}
@@ -1122,7 +1122,7 @@ export default function AnalysisResult({
                 </div>
               </div>
 
-              <div className="grid gap-3 sm:grid-cols-2">
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                 <MetricCard label="Revenue Growth" value={formatRatioPercent(fundamentals?.revenue_growth)} trend={(fundamentals?.revenue_growth || 0) >= 0 ? "up" : "down"} />
                 <MetricCard label="FCF Yield" value={formatPercent(fcfYield)} trend={(fcfYield || 0) >= 0 ? "up" : "down"} />
                 <MetricCard label="Analyst Upside" value={formatPercent(analystUpside)} trend={(analystUpside || 0) >= 0 ? "up" : "down"} />
@@ -1131,13 +1131,13 @@ export default function AnalysisResult({
             </div>
 
             <div className="mt-6 grid gap-4 lg:grid-cols-3">
-              <div className="rounded-[1.5rem] border border-black/8 bg-white/74 p-4">
+              <div className="min-w-0 overflow-hidden rounded-[1.5rem] border border-black/8 bg-white/74 p-4">
                 <div className="text-[10px] font-extrabold uppercase tracking-[0.18em] text-slate-500">
                   Katalysatoren
                 </div>
                 <div className="mt-3 space-y-2">
                   {dossierCatalysts.length ? dossierCatalysts.slice(0, 5).map((item: any, index: number) => (
-                    <div key={`${item}-${index}`} className="rounded-xl bg-black/[0.025] px-3 py-2 text-sm leading-6 text-slate-700">
+                    <div key={`${item}-${index}`} className="break-words rounded-xl bg-black/[0.025] px-3 py-2 text-sm leading-6 text-slate-700 [hyphens:auto]">
                       {item}
                     </div>
                   )) : (
@@ -1145,13 +1145,13 @@ export default function AnalysisResult({
                   )}
                 </div>
               </div>
-              <div className="rounded-[1.5rem] border border-black/8 bg-white/74 p-4">
+              <div className="min-w-0 overflow-hidden rounded-[1.5rem] border border-black/8 bg-white/74 p-4">
                 <div className="text-[10px] font-extrabold uppercase tracking-[0.18em] text-slate-500">
                   Risiken / Warnsignale
                 </div>
                 <div className="mt-3 space-y-2">
                   {dossierRisks.length ? dossierRisks.slice(0, 5).map((item: any, index: number) => (
-                    <div key={`${item}-${index}`} className="rounded-xl bg-red-500/7 px-3 py-2 text-sm leading-6 text-slate-700">
+                    <div key={`${item}-${index}`} className="break-words rounded-xl bg-red-500/7 px-3 py-2 text-sm leading-6 text-slate-700 [hyphens:auto]">
                       {item}
                     </div>
                   )) : (
@@ -1159,13 +1159,13 @@ export default function AnalysisResult({
                   )}
                 </div>
               </div>
-              <div className="rounded-[1.5rem] border border-black/8 bg-white/74 p-4">
+              <div className="min-w-0 overflow-hidden rounded-[1.5rem] border border-black/8 bg-white/74 p-4">
                 <div className="text-[10px] font-extrabold uppercase tracking-[0.18em] text-slate-500">
                   Fragen vor Handel / Kauf
                 </div>
                 <div className="mt-3 space-y-2">
                   {dossierQuestions.map((item) => (
-                    <div key={item} className="rounded-xl bg-[var(--accent-soft)] px-3 py-2 text-sm leading-6 text-slate-700">
+                    <div key={item} className="break-words rounded-xl bg-[var(--accent-soft)] px-3 py-2 text-sm leading-6 text-slate-700 [hyphens:auto]">
                       {item}
                     </div>
                   ))}
@@ -1304,17 +1304,17 @@ export default function AnalysisResult({
                         ? "border-red-500/20 bg-red-500/10 text-red-800 dark:border-red-500/30 dark:text-red-400"
                         : "border-amber-500/20 bg-amber-500/10 text-amber-800 dark:border-amber-500/30 dark:text-amber-400";
                   return (
-                    <div key={check.label} className={`rounded-[1.2rem] border p-4 ${tone}`}>
-                      <div className="text-[10px] font-extrabold uppercase tracking-[0.16em] opacity-75">
+                    <div key={check.label} className={`min-w-0 overflow-hidden rounded-[1.2rem] border p-4 ${tone}`}>
+                      <div className="break-words text-[10px] font-extrabold uppercase tracking-[0.16em] opacity-75 [hyphens:auto]">
                         {localizeAnalysisText(check.label)}
                       </div>
-                      <div className="mt-2 text-xl font-black">
+                      <div className="mt-2 break-words text-xl font-black">
                         {localizeAnalysisText(check.value || "n/a")}
                       </div>
                       <div className="mt-2 text-xs font-bold uppercase tracking-[0.14em]">
                         {localizeAnalysisLabel(check.status || "unknown")}
                       </div>
-                      <p className="mt-2 text-sm leading-6 opacity-80">{localizeAnalysisText(check.detail)}</p>
+                      <p className="mt-2 break-words text-sm leading-6 opacity-80 [hyphens:auto]">{localizeAnalysisText(check.detail)}</p>
                     </div>
                   );
                 })}

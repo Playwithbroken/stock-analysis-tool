@@ -2837,9 +2837,9 @@ export default function WorldMarketMap({
             ) : null}
 
             {activeGeoEvent ? (
-              <div className="rounded-[1.5rem] border border-black/8 dark:border-white/10 bg-white/85 dark:bg-white/5 p-4">
-                <div className="flex items-center justify-between gap-3">
-                  <div>
+              <div className="min-w-0 overflow-hidden rounded-[1.5rem] border border-black/8 dark:border-white/10 bg-white/85 dark:bg-white/5 p-4 md:col-span-2">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="min-w-0">
                     <div className="text-[11px] font-extrabold uppercase tracking-[0.22em] text-slate-500 dark:text-neutral-400">
                       Markt-Auswirkung
                     </div>
@@ -2847,7 +2847,7 @@ export default function WorldMarketMap({
                       Entscheidungsrahmen
                     </div>
                   </div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex shrink-0 items-center gap-2">
                     <button
                       type="button"
                       onClick={() => setImpactDrawerOpen(true)}
@@ -2855,22 +2855,22 @@ export default function WorldMarketMap({
                     >
                       Open
                     </button>
-                    <div className={`rounded-full border px-2 py-1 text-[9px] font-extrabold uppercase tracking-[0.16em] ${markerClass(activeGeoEvent.markerTone)}`}>
+                    <div className={`rounded-full border px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-[0.14em] ${markerClass(activeGeoEvent.markerTone)}`}>
                       {activeGeoEvent.markerIcon}
                     </div>
                   </div>
                 </div>
-                <div className="mt-3 line-clamp-3 text-sm font-bold leading-6 text-slate-900 dark:text-white">
+                <div className="mt-3 break-words text-base font-bold leading-6 text-slate-900 dark:text-white">
                   {activeGeoEvent.title}
                 </div>
                 {tradeImpactCards.length ? (
-                  <div className="mt-3 grid gap-2 sm:grid-cols-3">
+                  <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
                     {tradeImpactCards.map((card) => (
-                      <div key={card.label} className="rounded-[0.95rem] border border-black/8 dark:border-white/10 bg-white/80 dark:bg-white/5 px-3 py-2">
-                        <div className="text-[9px] font-extrabold uppercase tracking-[0.14em] text-slate-500 dark:text-neutral-400">
+                      <div key={card.label} className="min-w-0 overflow-hidden rounded-[1rem] border border-black/8 dark:border-white/10 bg-white/80 dark:bg-white/5 p-3">
+                        <div className="break-words text-[10px] font-extrabold uppercase tracking-[0.14em] text-slate-500 dark:text-neutral-400">
                           {regionDisplayLabel(card.label)}
                         </div>
-                        <div className={`mt-2 inline-flex rounded-full px-2 py-1 text-[9px] font-extrabold uppercase tracking-[0.14em] ${card.tone}`}>
+                        <div className={`mt-2 block break-words rounded-xl px-2.5 py-1.5 text-[11px] font-extrabold uppercase leading-relaxed tracking-[0.08em] [hyphens:auto] ${card.tone}`}>
                           {card.value}
                         </div>
                       </div>
@@ -2924,14 +2924,14 @@ export default function WorldMarketMap({
                 </div>
                 {activeGeoEvent.event_intelligence ? (
                   <div className="mt-3">
-                    <div className="grid gap-2 text-xs text-slate-500 dark:text-neutral-400 sm:grid-cols-3">
-                      <div className="rounded-[0.9rem] border border-black/8 dark:border-white/10 bg-white/75 dark:bg-white/5 px-3 py-2">
+                    <div className="grid grid-cols-1 gap-2 text-xs text-slate-500 dark:text-neutral-400 sm:grid-cols-3">
+                      <div className="min-w-0 overflow-hidden break-words rounded-[0.9rem] border border-black/8 dark:border-white/10 bg-white/75 dark:bg-white/5 px-3 py-2">
                         Marktwirkung <span className="font-bold text-slate-900 dark:text-white">{activeGeoEvent.event_intelligence.impact_score}/100</span>
                       </div>
-                      <div className="rounded-[0.9rem] border border-black/8 dark:border-white/10 bg-white/75 dark:bg-white/5 px-3 py-2">
+                      <div className="min-w-0 overflow-hidden break-words rounded-[0.9rem] border border-black/8 dark:border-white/10 bg-white/75 dark:bg-white/5 px-3 py-2">
                         Belastbarkeit <span className="font-bold text-slate-900 dark:text-white">{macroConfidenceLabel(activeGeoEvent.event_intelligence.confidence_score, activeGeoEvent.event_intelligence.decision_quality)}</span>
                       </div>
-                      <div className="rounded-[0.9rem] border border-black/8 dark:border-white/10 bg-white/75 dark:bg-white/5 px-3 py-2">
+                      <div className="min-w-0 overflow-hidden break-words rounded-[0.9rem] border border-black/8 dark:border-white/10 bg-white/75 dark:bg-white/5 px-3 py-2">
                         Zeithorizont <span className="font-bold text-slate-900 dark:text-white">{macroHorizonLabel(activeGeoEvent)}</span>
                       </div>
                     </div>
@@ -3107,22 +3107,25 @@ export default function WorldMarketMap({
               </div>
             </div>
 
-            <div className="rounded-[1.5rem] border border-black/8 dark:border-white/10 bg-white/85 dark:bg-white/5 p-4">
+            <div className="min-w-0 overflow-hidden rounded-[1.5rem] border border-black/8 dark:border-white/10 bg-white/85 dark:bg-white/5 p-4 md:col-span-2">
               <div className="text-[11px] font-extrabold uppercase tracking-[0.22em] text-slate-500 dark:text-neutral-400">
                 Ereignisebene
               </div>
-              <div className="mt-3 grid gap-2 sm:grid-cols-3">
-                <div className="rounded-[0.9rem] border border-black/8 dark:border-white/10 bg-white/75 dark:bg-white/5 px-3 py-2 text-xs text-slate-500 dark:text-neutral-400">
-                  Neu <span className="font-bold text-slate-900 dark:text-white">{eventTempo.developing}</span>
+              <div className="mt-3 grid grid-cols-3 gap-2">
+                <div className="flex min-w-0 items-center justify-between gap-1.5 overflow-hidden rounded-[0.9rem] border border-black/8 dark:border-white/10 bg-white/75 dark:bg-white/5 px-3 py-2 text-xs text-slate-500 dark:text-neutral-400">
+                  <span className="truncate">Neu</span>
+                  <span className="shrink-0 font-bold text-slate-900 dark:text-white">{eventTempo.developing}</span>
                 </div>
-                <div className="rounded-[0.9rem] border border-black/8 dark:border-white/10 bg-white/75 dark:bg-white/5 px-3 py-2 text-xs text-slate-500 dark:text-neutral-400">
-                  Aktiv <span className="font-bold text-slate-900 dark:text-white">{eventTempo.active}</span>
+                <div className="flex min-w-0 items-center justify-between gap-1.5 overflow-hidden rounded-[0.9rem] border border-black/8 dark:border-white/10 bg-white/75 dark:bg-white/5 px-3 py-2 text-xs text-slate-500 dark:text-neutral-400">
+                  <span className="truncate">Aktiv</span>
+                  <span className="shrink-0 font-bold text-slate-900 dark:text-white">{eventTempo.active}</span>
                 </div>
-                <div className="rounded-[0.9rem] border border-black/8 dark:border-white/10 bg-white/75 dark:bg-white/5 px-3 py-2 text-xs text-slate-500 dark:text-neutral-400">
-                  Abklingend <span className="font-bold text-slate-900 dark:text-white">{eventTempo.fading}</span>
+                <div className="flex min-w-0 items-center justify-between gap-1.5 overflow-hidden rounded-[0.9rem] border border-black/8 dark:border-white/10 bg-white/75 dark:bg-white/5 px-3 py-2 text-xs text-slate-500 dark:text-neutral-400">
+                  <span className="truncate">Abklingend</span>
+                  <span className="shrink-0 font-bold text-slate-900 dark:text-white">{eventTempo.fading}</span>
                 </div>
               </div>
-              <div className="mt-4 space-y-3">
+              <div className="mt-4 grid grid-cols-1 gap-3 lg:grid-cols-2">
                 {showEventLayer && visibleEventLayerSignals.length ? (
                   visibleEventLayerSignals.slice(0, 4).map((item) => (
                     <a
@@ -3145,36 +3148,36 @@ export default function WorldMarketMap({
                         if (nextIndex >= 0) setPinnedEventIndex(nextIndex);
                         setImpactDrawerOpen(true);
                       }}
-                      className={`block rounded-[1rem] border p-3 transition-colors hover:bg-white dark:hover:bg-white/10 ${
+                      className={`block min-w-0 overflow-hidden rounded-[1rem] border p-3.5 transition-colors hover:bg-white dark:hover:bg-white/10 ${
                         activeGeoEvent?.title === item.title
                           ? "border-[var(--accent)] bg-[var(--accent-soft)]/70"
                           : "border-black/8 dark:border-white/10 bg-white/75 dark:bg-white/5"
                       }`}
                     >
-                      <div className="flex items-center justify-between gap-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
                         <div
-                          className={`rounded-full border px-2 py-1 text-[9px] font-extrabold uppercase tracking-[0.16em] ${markerClass(item.markerTone)}`}
+                          className={`shrink-0 rounded-full border px-2 py-0.5 text-[9px] font-extrabold uppercase tracking-[0.14em] ${markerClass(item.markerTone)}`}
                         >
                           {describeEventVariant(item) || item.markerLabel}
                         </div>
-                      <div className="flex items-center gap-2 text-[10px] font-extrabold uppercase tracking-[0.16em] text-slate-500 dark:text-neutral-400">
-                        <span>{item.region || "Global"}</span>
-                        {item.geoPlace && item.geoPlace !== item.regionKey ? (
-                          <>
-                            <span>|</span>
-                            <span>{item.geoPlace}</span>
-                          </>
-                        ) : null}
-                        {item.geoZone && item.geoZone !== item.regionKey ? (
-                          <>
-                            <span>|</span>
-                            <span>{item.geoZone}</span>
-                          </>
-                        ) : null}
-                        <span>|</span>
-                        <span>{item.impact || "macro"}</span>
+                        <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-extrabold uppercase tracking-[0.12em] text-slate-500 dark:text-neutral-400">
+                          <span>{item.region || "Global"}</span>
+                          {item.geoPlace && item.geoPlace !== item.regionKey ? (
+                            <>
+                              <span>·</span>
+                              <span>{item.geoPlace}</span>
+                            </>
+                          ) : null}
+                          {item.geoZone && item.geoZone !== item.regionKey ? (
+                            <>
+                              <span>·</span>
+                              <span>{item.geoZone}</span>
+                            </>
+                          ) : null}
+                          <span>·</span>
+                          <span>{item.impact || "macro"}</span>
                           <span
-                            className={`rounded-full px-2 py-1 ${freshnessClass(
+                            className={`rounded-full px-2 py-0.5 ${freshnessClass(
                               freshnessLabel(item.event_intelligence?.decay, item.pulse),
                             )}`}
                           >

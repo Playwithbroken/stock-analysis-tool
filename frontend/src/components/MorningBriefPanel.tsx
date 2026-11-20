@@ -1068,16 +1068,16 @@ export default function MorningBriefPanel({
         </section>
       ) : null}
 
-      <section className="grid gap-4 xl:grid-cols-3">
+      <section className="grid grid-cols-1 gap-4 md:grid-cols-3">
         {regions.map((region: any) => (
           <div
             key={region.label}
-            className={`surface-panel rounded-[2rem] p-5 transition-all ${
-              selectedRegion === region.label ? "ring-1 ring-black/10" : ""
+            className={`surface-panel min-w-0 overflow-hidden rounded-[2rem] p-5 transition-all ${
+              selectedRegion === region.label ? "ring-1 ring-black/10 dark:ring-white/20" : ""
             }`}
           >
-            <div className="flex items-center justify-between">
-              <div className="text-[11px] font-extrabold uppercase tracking-[0.22em] text-slate-500">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="text-[11px] font-extrabold uppercase tracking-[0.22em] text-slate-500 dark:text-slate-400">
                 {region.label}
               </div>
               {(() => {
@@ -1085,33 +1085,34 @@ export default function MorningBriefPanel({
                 return (
                   <button
                     onClick={() => setSelectedRegion(region.label)}
-                    className={`rounded-full px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-[0.14em] ${tb.color}`}
+                    className={`shrink-0 rounded-full px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-[0.14em] ${tb.color}`}
                   >
-                    {tb.icon} {region.tone}
+                    {tb.icon} {formatRegimeLabel(region.tone)}
                   </button>
                 );
               })()}
             </div>
-            <div className="mt-2 text-2xl font-black text-slate-900">
+            <div className="mt-2 text-2xl font-black text-slate-900 dark:text-white">
               {fmt(region.avg_change_1d)}
             </div>
-            <div className="mt-4 space-y-3">
+            <div className="mt-4 space-y-2.5">
               {region.assets?.map((asset: any) => {
                 const live = realtimeQuotes[asset.ticker];
+                const moveVal = (live?.change_1w ?? asset.change_1d) || 0;
                 return (
                 <div
                   key={asset.ticker}
-                  className="flex items-center justify-between rounded-[1.2rem] border border-black/8 bg-white/70 p-3"
+                  className="flex min-w-0 items-center justify-between gap-2 overflow-hidden rounded-[1.2rem] border border-black/8 bg-white/70 p-3 dark:border-white/10 dark:bg-white/5"
                 >
-                  <div>
-                    <div className="text-sm font-bold text-slate-900">{asset.label}</div>
-                    <div className="text-xs text-slate-500">
-                      {asset.ticker}{live?.price != null ? ` / ${live.price}` : ""}
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate text-sm font-bold text-slate-900 dark:text-white">{asset.label}</div>
+                    <div className="truncate text-xs text-slate-500 dark:text-slate-400">
+                      {asset.ticker}{live?.price != null ? ` · ${live.price}` : ""}
                     </div>
                   </div>
                   <div
-                    className={`text-sm font-bold ${
-                      ((live?.change_1w ?? asset.change_1d) || 0) >= 0 ? "text-emerald-700" : "text-red-700"
+                    className={`shrink-0 font-mono text-sm font-bold ${
+                      moveVal >= 0 ? "text-emerald-700 dark:text-emerald-400" : "text-red-700 dark:text-red-400"
                     }`}
                   >
                     {fmt(live?.change_1w ?? asset.change_1d)}

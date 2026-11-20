@@ -583,6 +583,7 @@ function AppContent() {
   const [learningContext, setLearningContext] = useState<any>(null);
   const [tradingEdge, setTradingEdge] = useState<any>(null);
   const [tradingEdgeLoading, setTradingEdgeLoading] = useState(false);
+  const [dashboardFocus, setDashboardFocus] = useState<"all" | "brief" | "map">("all");
   const [selectedGeoRegion, setSelectedGeoRegion] = useState("Europe");
   const [watchlist, setWatchlist] = useState<WatchlistSnapshot | null>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
@@ -2077,11 +2078,43 @@ function AppContent() {
               ))}
             </div>
 
-            <div className="dashboard-section-label">
-              <span>Detailanalyse</span>
-              <span>Marktbild links, Briefing rechts</span>
+            <div className="surface-panel flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-black/8 bg-white/85 px-4 py-2.5 dark:border-white/10 dark:bg-[#141416]/90">
+              <div className="flex items-center gap-2">
+                <span className="text-[11px] font-extrabold uppercase tracking-[0.18em] text-slate-900 dark:text-white">
+                  Detailanalyse
+                </span>
+                <span className="hidden text-xs font-medium text-slate-500 dark:text-slate-400 sm:inline">
+                  · PC-Vollbreiten-Ansicht ohne Quetschung
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {(
+                  [
+                    { id: "all", label: "Beide Module (Vollbreite)" },
+                    { id: "map", label: "Weltkarte & Geopolitik (3D/2D)" },
+                    { id: "brief", label: "Morning Briefing & Setups" },
+                  ] as const
+                ).map((tab) => {
+                  const isActive = dashboardFocus === tab.id;
+                  return (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => setDashboardFocus(tab.id)}
+                      className={`h-7 rounded-lg px-2.5 text-[11px] font-bold transition-all ${
+                        isActive
+                          ? "bg-slate-900 text-white shadow-sm dark:bg-emerald-500/20 dark:text-emerald-300 dark:ring-1 dark:ring-emerald-500/40"
+                          : "text-slate-600 hover:bg-black/5 dark:text-slate-300 dark:hover:bg-white/10"
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
             <div className="dashboard-intel-grid">
+                {(dashboardFocus === "all" || dashboardFocus === "map") && (
                 <div id="world-market-map" className="dashboard-map-slot scroll-mt-24">
                   <ErrorBoundary>
                     <Suspense fallback={<LoadingState />}>
@@ -2127,7 +2160,9 @@ function AppContent() {
                     </Suspense>
                   </ErrorBoundary>
                 </div>
-                {decisionBrief ? (
+                )}
+                {(dashboardFocus === "all" || dashboardFocus === "brief") && (
+                decisionBrief ? (
                   <ErrorBoundary>
                     <Suspense fallback={<LoadingState />}>
                       <div className="dashboard-brief-slot">
@@ -2162,6 +2197,7 @@ function AppContent() {
                     onRetry={() => setBriefReloadTick((prev) => prev + 1)}
                     retryLabel="Briefing neu laden"
                   />
+                )
                 )}
             </div>
           </div>

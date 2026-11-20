@@ -2044,14 +2044,15 @@ export default function PriceChart({ ticker, onStatsUpdate }: PriceChartProps) {
                             />
                           ) : null}
                           {coords.map((c, idx) => {
-                            const pctDelta = idx > 0 ? ((c.price / refBasePrice) - 1) * 100 : null;
+                            const isLastNode = idx === coords.length - 1;
+                            const pctDelta = isLastNode && idx > 0 ? ((c.price / refBasePrice) - 1) * 100 : null;
                             return (
                               <g key={`${shape.id}-pt-${idx}`}>
-                                <circle cx={c.x} cy={c.y} r={4} fill={shape.color} stroke="#0b0f17" strokeWidth={1.5} />
-                                {idx === coords.length - 1 || idx > 0 ? (
+                                <circle cx={c.x} cy={c.y} r={3.5} fill={shape.color} stroke="#0b0f17" strokeWidth={1.5} />
+                                {isLastNode ? (
                                   <text
-                                    x={Math.min(plotRight - 56, Math.max(plotLeft + 6, c.x - 18))}
-                                    y={Math.max(plotTop + 14, c.y - 8)}
+                                    x={Math.min(plotRight - 88, Math.max(plotLeft + 6, c.x - 28))}
+                                    y={Math.max(plotTop + 14, c.y - 10)}
                                     fill={shape.color}
                                     fontSize="10"
                                     fontWeight="800"

@@ -2273,7 +2273,7 @@ export default function WorldMarketMap({
             <div className="absolute inset-x-10 top-[60%] hidden h-px bg-[linear-gradient(90deg,rgba(15,23,42,0),rgba(15,23,42,0.28),rgba(15,23,42,0))] dark:bg-[linear-gradient(90deg,rgba(255,255,255,0),rgba(255,255,255,0.15),rgba(255,255,255,0))] lg:block" />
 
             {showFocusOverlay && activeGeoEvent ? (
-              <div className="map-event-focus absolute left-20 top-4 z-30 hidden max-w-[18rem] rounded-[1.1rem] border border-black/10 dark:border-white/15 bg-white/96 dark:bg-[#181a20]/96 px-4 py-3 shadow-[0_14px_34px_rgba(15,23,42,0.18)] dark:shadow-[0_14px_34px_rgba(0,0,0,0.6)] sm:block">
+              <div className="map-event-focus absolute left-16 top-12 z-30 hidden max-w-[14.5rem] rounded-xl border border-black/10 dark:border-white/15 bg-white/94 dark:bg-[#141820]/94 px-3 py-2.5 shadow-md 2xl:block">
                 <div className="flex items-center justify-between gap-3">
                   <div className="text-[10px] font-extrabold uppercase tracking-[0.18em] text-slate-600 dark:text-neutral-300">
                     Focus
@@ -2437,7 +2437,7 @@ export default function WorldMarketMap({
                 href={activePulseEvent.link}
                 target="_blank"
                 rel="noreferrer"
-                className="absolute right-4 bottom-4 z-30 hidden max-w-[15rem] rounded-[1rem] border border-black/8 dark:border-white/10 bg-white/94 dark:bg-[#1d1d1f]/94 p-3 shadow-[0_12px_28px_rgba(15,23,42,0.1)] dark:shadow-[0_12px_28px_rgba(0,0,0,0.5)] sm:block"
+                className="absolute right-4 bottom-4 z-30 hidden max-w-[13.5rem] rounded-xl border border-black/8 dark:border-white/12 bg-white/92 dark:bg-[#141820]/92 p-2.5 shadow-md 2xl:block"
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className={`inline-flex items-center gap-1 rounded-full border px-2 py-1 text-[9px] font-extrabold uppercase tracking-[0.14em] ${markerClass(activePulseEvent.markerTone)}`}>

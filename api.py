@@ -7720,7 +7720,7 @@ async def get_trending_stocks():
 async def get_rebound_opportunities():
     """Find oversold quality stocks."""
     try:
-        return await get_discovery_service().get_rebounds()
+        return convert_numpy_types(await get_discovery_service().get_rebounds())
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 

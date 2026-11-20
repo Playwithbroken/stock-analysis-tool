@@ -4208,14 +4208,26 @@ class MorningBriefService:
 
         macro_regime = "risk-on" if macro_score >= 2 else "risk-off" if macro_score <= -2 else "mixed"
         opening_bias = {
-            "risk-on": "Constructive open, growth and cyclicals favored.",
-            "risk-off": "Defensive open, energy, gold and duration likely in focus.",
-            "mixed": "Selective open, cross-asset confirmation needed.",
+            "risk-on": "Konstruktiver Start – Wachstumswerte und Zykliker bevorzugt.",
+            "risk-off": "Defensiver Start – Energie, Gold und Staatsanleihen im Fokus.",
+            "mixed": "Selektiver Start – Bestätigung über mehrere Anlageklassen abwarten.",
         }[macro_regime]
 
+        tone_de = {
+            "risk-on": "risikofreudig",
+            "risk-off": "risikoscheu",
+            "mixed": "gemischt",
+            "neutral": "neutral",
+        }
+        regime_title_de = {
+            "risk-on": "Risikofreudiges Umfeld",
+            "risk-off": "Risikoscheues Umfeld",
+            "mixed": "Gemischtes Marktumfeld",
+        }[macro_regime]
         headline = (
-            f"{macro_regime.upper()} setup: Asia {asia['tone']}, Europe {europe['tone']}, "
-            f"US futures {usa['tone']}."
+            f"{regime_title_de}: Asien {tone_de.get(str(asia['tone']).lower(), asia['tone'])}, "
+            f"Europa {tone_de.get(str(europe['tone']).lower(), europe['tone'])}, "
+            f"US-Futures {tone_de.get(str(usa['tone']).lower(), usa['tone'])}."
         )
 
         summary_points = [

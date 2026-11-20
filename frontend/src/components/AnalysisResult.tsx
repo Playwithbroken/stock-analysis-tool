@@ -1472,47 +1472,111 @@ export default function AnalysisResult({
             </div>
           </div>
 
-          <div className="space-y-5">
-            <div className="relative overflow-hidden rounded-[2rem] border border-black/8 bg-white/80 p-6 text-center dark:border-white/10 dark:bg-white/5">
-              <div className="mb-2 text-6xl font-bold tracking-tighter text-slate-900 dark:text-white">
-                {dataQuality.blocksDecision ? "--" : scoreValue.toFixed(0)}
-              </div>
-              <div className="mb-4 text-[10px] font-semibold uppercase tracking-widest text-slate-500 dark:text-slate-400">
-                Analyse-Score
-              </div>
-              <div className={`inline-block rounded-full px-4 py-1.5 text-xs font-semibold uppercase tracking-widest ${verdictTone}`}>
-                {dataQuality.blocksDecision
-                  ? "Nicht freigegeben"
-                  : localizeRecommendationAction(recommendation?.action || recommendation)}
-              </div>
+          <div className="space-y-4">
+            <div className="relative overflow-hidden rounded-2xl border border-black/8 bg-white/80 p-5 text-center dark:border-white/10 dark:bg-white/5">
+              {(() => {
+                const clamped = dataQuality.blocksDecision ? 0 : Math.max(0, Math.min(100, scoreValue));
+                const radius = 50;
+                const circumference = 2 * Math.PI * radius;
+                const dashOffset = circumference * (1 - clamped / 100);
+                const strokeColor =
+                  dataQuality.blocksDecision
+                    ? "#94a3b8"
+                    : clamped >= 70
+                      ? "#10b981"
+                      : clamped >= 45
+                        ? "#f59e0b"
+                        : "#f43f5e";
+                return (
+                  <div className="mx-auto flex flex-col items-center">
+                    <div className="relative flex h-32 w-32 items-center justify-center">
+                      <svg className="h-32 w-32 -rotate-90" viewBox="0 0 120 120" aria-hidden="true">
+                        <circle
+                          cx="60"
+                          cy="60"
+                          r={radius}
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="8"
+                          className="text-slate-200 dark:text-white/10"
+                        />
+                        <circle
+                          cx="60"
+                          cy="60"
+                          r={radius}
+                          fill="none"
+                          stroke={strokeColor}
+                          strokeWidth="8"
+                          strokeLinecap="round"
+                          strokeDasharray={circumference}
+                          strokeDashoffset={dashOffset}
+                          className="transition-all duration-700"
+                        />
+                      </svg>
+                      <div className="absolute inset-0 flex flex-col items-center justify-center">
+                        <span className="font-mono text-3xl font-bold tracking-tight text-slate-900 dark:text-white">
+                          {dataQuality.blocksDecision ? "--" : scoreValue.toFixed(0)}
+                        </span>
+                        <span className="text-[9px] font-bold uppercase tracking-[0.16em] text-slate-500 dark:text-slate-400">
+                          von 100
+                        </span>
+                      </div>
+                    </div>
+                    <div className="mt-2 text-[10px] font-bold uppercase tracking-[0.18em] text-slate-500 dark:text-slate-400">
+                      Analyse-Score
+                    </div>
+                    <div className={`mt-2.5 inline-block rounded-full px-3.5 py-1 text-[11px] font-bold uppercase tracking-widest ${verdictTone}`}>
+                      {dataQuality.blocksDecision
+                        ? "Nicht freigegeben"
+                        : localizeRecommendationAction(recommendation?.action || recommendation)}
+                    </div>
+                  </div>
+                );
+              })()}
             </div>
 
-            <div className="rounded-[1.7rem] border border-black/8 bg-white/80 p-5 dark:border-white/10 dark:bg-white/5">
-              <h4 className="flex items-center gap-2 text-[10px] font-semibold uppercase tracking-widest text-slate-500 dark:text-slate-400">
-                <span className="h-2 w-2 rounded-full bg-emerald-500 dark:bg-emerald-400"></span>
+            <div className="rounded-2xl border border-black/8 bg-white/80 p-4 dark:border-white/10 dark:bg-white/5">
+              <h4 className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-widest text-slate-500 dark:text-slate-400">
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 dark:bg-emerald-400"></span>
                 Meine Einschätzung
               </h4>
-              <div className="mt-4 text-sm font-medium leading-7 text-slate-700 dark:text-slate-200">
-                "{dataQuality.blocksDecision ? dataQuality.detail : data.verdict}"
+              <div className="mt-2.5 text-sm font-medium leading-6 text-slate-700 dark:text-slate-200">
+                &bdquo;{dataQuality.blocksDecision ? dataQuality.detail : data.verdict}&ldquo;
               </div>
             </div>
 
-            <div className="grid gap-3">
-              <div className="flex items-center justify-between rounded-[1.4rem] border border-black/8 bg-white/80 p-4 dark:border-white/10 dark:bg-white/5">
-                <span className="text-xs font-semibold uppercase tracking-wider text-slate-700 dark:text-slate-300">
-                  Technisch
-                </span>
-                <span className="text-sm font-mono font-bold text-sky-700 dark:text-sky-400">
-                  {dataQuality.blocksDecision ? "--" : `${technicalScore.toFixed(0)}%`}
-                </span>
+            <div className="grid gap-2.5">
+              <div className="rounded-xl border border-black/8 bg-white/80 p-3.5 dark:border-white/10 dark:bg-white/5">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">
+                    Technisch
+                  </span>
+                  <span className="font-mono text-xs font-bold text-sky-600 dark:text-sky-400">
+                    {dataQuality.blocksDecision ? "--" : `${technicalScore.toFixed(0)}%`}
+                  </span>
+                </div>
+                <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-white/10">
+                  <div
+                    className="h-full rounded-full bg-sky-500 transition-all duration-500"
+                    style={{ width: `${dataQuality.blocksDecision ? 0 : Math.max(0, Math.min(100, technicalScore))}%` }}
+                  />
+                </div>
               </div>
-              <div className="flex items-center justify-between rounded-[1.4rem] border border-black/8 bg-white/80 p-4 dark:border-white/10 dark:bg-white/5">
-                <span className="text-xs font-semibold uppercase tracking-wider text-slate-700 dark:text-slate-300">
-                  Fundament
-                </span>
-                <span className="text-sm font-mono font-bold text-emerald-700 dark:text-emerald-400">
-                  {dataQuality.blocksDecision ? "--" : `${fundamentalScore.toFixed(0)}%`}
-                </span>
+              <div className="rounded-xl border border-black/8 bg-white/80 p-3.5 dark:border-white/10 dark:bg-white/5">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">
+                    Fundament
+                  </span>
+                  <span className="font-mono text-xs font-bold text-emerald-600 dark:text-emerald-400">
+                    {dataQuality.blocksDecision ? "--" : `${fundamentalScore.toFixed(0)}%`}
+                  </span>
+                </div>
+                <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-white/10">
+                  <div
+                    className="h-full rounded-full bg-emerald-500 transition-all duration-500"
+                    style={{ width: `${dataQuality.blocksDecision ? 0 : Math.max(0, Math.min(100, fundamentalScore))}%` }}
+                  />
+                </div>
               </div>
             </div>
 

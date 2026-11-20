@@ -683,41 +683,70 @@ export default function MorningBriefPanel({
         </div>
 
         {/* Clean Single Headline + Bias Callout (No Duplicate Wall of Text) */}
-        <div className="mt-3.5">
-          <h2 className="text-lg font-semibold leading-snug tracking-tight text-slate-900 dark:text-white sm:text-xl">
-            {brief.headline}
-          </h2>
-          {brief.opening_bias ? (
-            <p className="mt-2.5 border-l-2 border-slate-300 pl-3 text-xs leading-relaxed text-slate-600 dark:border-cyan-400/60 dark:text-slate-300 sm:text-sm">
-              {brief.opening_bias}
-            </p>
-          ) : null}
-        </div>
+        {(() => {
+          const localizeNarrative = (raw?: string) => {
+            if (!raw) return "";
+            return raw
+              .replace(/^RISK-OFF setup:/i, "Risikoscheues Umfeld:")
+              .replace(/^RISK-ON setup:/i, "Risikofreudiges Umfeld:")
+              .replace(/^MIXED setup:/i, "Gemischtes Marktumfeld:")
+              .replace(/\bAsia\b/g, "Asien")
+              .replace(/\bEurope\b/g, "Europa")
+              .replace(/\bUS futures\b/gi, "US-Futures")
+              .replace(/\brisk-off\b/gi, "risikoscheu")
+              .replace(/\brisk-on\b/gi, "risikofreudig")
+              .replace(/\bmixed\b/gi, "gemischt")
+              .replace(/Defensive open, energy, gold and duration likely in focus\./i, "Defensiver Start – Energie, Gold und Staatsanleihen im Fokus.")
+              .replace(/Constructive open, growth and cyclicals favored\./i, "Konstruktiver Start – Wachstumswerte und Zykliker bevorzugt.")
+              .replace(/Selective open, cross-asset confirmation needed\./i, "Selektiver Start – Bestätigung über mehrere Anlageklassen abwarten.");
+          };
+          const cleanHeadline = localizeNarrative(brief.headline);
+          const cleanBias = localizeNarrative(brief.opening_bias);
+          return (
+            <div className="mt-3.5">
+              <h2 className="text-lg font-semibold leading-snug tracking-tight text-slate-900 dark:text-white sm:text-xl">
+                {cleanHeadline}
+              </h2>
+              {cleanBias ? (
+                <p className="mt-2.5 border-l-2 border-slate-300 pl-3 text-xs leading-relaxed text-slate-600 dark:border-cyan-400/60 dark:text-slate-300 sm:text-sm">
+                  {cleanBias}
+                </p>
+              ) : null}
+            </div>
+          );
+        })()}
 
-        {/* Visual Macro-Regime Meter (Defensiv <-> Offensiv) + Compact 3-Metric Strip */}
+        {/* Visual Centered Macro-Regime Meter (-10 Defensiv <-> 0 Neutral <-> +10 Offensiv) */}
         {(() => {
           const rawScore = Number(brief.macro_score);
-          const scorePct = Number.isFinite(rawScore) ? Math.max(0, Math.min(100, rawScore)) : 50;
-          const barColor =
-            scorePct >= 60
-              ? "bg-emerald-500"
-              : scorePct <= 40
-                ? "bg-rose-500"
-                : "bg-amber-500";
+          const hasScore = Number.isFinite(rawScore);
+          const clamped = hasScore ? Math.max(-10, Math.min(10, rawScore)) : 0;
+          const halfWidthPct = (Math.abs(clamped) / 10) * 50;
+          const isPositive = clamped > 0;
+          const isNegative = clamped < 0;
           return (
             <div className="mt-4 rounded-xl border border-black/6 bg-slate-50/70 p-3 dark:border-white/8 dark:bg-white/[0.03]">
               <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400">
-                <span>Defensiv (Risk-Off)</span>
+                <span>Defensiv (-10)</span>
                 <span className="font-mono text-xs font-bold text-slate-900 dark:text-white">
-                  Macro-Score {Number.isFinite(rawScore) ? `${rawScore} / 100` : "—"}
+                  Macro-Score {hasScore ? `${rawScore > 0 ? "+" : ""}${rawScore}` : "—"}
                 </span>
-                <span>Offensiv (Risk-On)</span>
+                <span>Offensiv (+10)</span>
               </div>
-              <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-white/10">
-                <div
-                  className={`h-full rounded-full transition-all duration-500 ${barColor}`}
-                  style={{ width: `${scorePct}%` }}
-                />
+              <div className="relative mt-2 h-2 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-white/10">
+                {/* Center neutral marker (0) */}
+                <div className="absolute left-1/2 top-0 z-10 h-full w-0.5 -translate-x-1/2 bg-slate-400/70 dark:bg-white/35" />
+                {isNegative ? (
+                  <div
+                    className="absolute top-0 h-full rounded-l-full bg-rose-500 transition-all duration-500"
+                    style={{ right: "50%", width: `${Math.max(4, halfWidthPct)}%` }}
+                  />
+                ) : isPositive ? (
+                  <div
+                    className="absolute top-0 h-full rounded-r-full bg-emerald-500 transition-all duration-500"
+                    style={{ left: "50%", width: `${Math.max(4, halfWidthPct)}%` }}
+                  />
+                ) : null}
               </div>
 
               <div className="mt-3 grid grid-cols-3 gap-2 border-t border-black/6 pt-2.5 text-xs dark:border-white/8">

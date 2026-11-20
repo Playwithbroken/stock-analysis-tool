@@ -529,12 +529,13 @@ class DiscoveryService:
                     if p.get("change_1w", 0) < -7 or p.get("change_1y", 0) < -20:
                         fund = f.get_fundamentals()
                         if fund.get("profit_margin", 0) > 0.05:
+                            ch_1w = float(p.get("change_1w") or 0.0)
                             return {
                                 "ticker": ticker,
                                 "name": f.info.get("longName", ticker),
-                                "drawdown": p.get("change_1w"),
-                                "reason": "Oversold Quality Stock",
-                                "score": 70 + (abs(p.get("change_1w", 0)) * 1.5)
+                                "drawdown": round(ch_1w, 2),
+                                "reason": "Überverkaufter Qualitätstitel",
+                                "score": round(70.0 + (abs(ch_1w) * 1.5), 1),
                             }
                     return None
                 loop = asyncio.get_event_loop()

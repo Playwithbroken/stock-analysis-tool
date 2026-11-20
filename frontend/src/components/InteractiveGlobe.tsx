@@ -90,6 +90,43 @@ const MARKET_ARCS: Array<[[number, number], [number, number]]> = [
   [[8.7, 50.1], [139.7, 35.7]],   // Frankfurt <-> Tokyo
 ];
 
+interface ExchangeHub {
+  code: string;
+  city: string;
+  tz: string;
+  openMin: number;
+  closeMin: number;
+  coords: [number, number];
+  region: string;
+}
+
+const EXCHANGE_HUBS: ExchangeHub[] = [
+  { code: "NYSE", city: "New York", tz: "America/New_York", openMin: 9 * 60 + 30, closeMin: 16 * 60, coords: [-74.0, 40.7], region: "USA" },
+  { code: "LSE", city: "London", tz: "Europe/London", openMin: 8 * 60, closeMin: 16 * 60 + 30, coords: [-0.1, 51.5], region: "Europe" },
+  { code: "XETRA", city: "Frankfurt", tz: "Europe/Berlin", openMin: 9 * 60, closeMin: 17 * 60 + 30, coords: [8.7, 50.1], region: "Europe" },
+  { code: "TSE", city: "Tokio", tz: "Asia/Tokyo", openMin: 9 * 60, closeMin: 15 * 60, coords: [139.7, 35.7], region: "Asia" },
+];
+
+function isExchangeOpenNow(hub: ExchangeHub, now: Date): boolean {
+  try {
+    const parts = new Intl.DateTimeFormat("en-US", {
+      timeZone: hub.tz,
+      weekday: "short",
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+    }).formatToParts(now);
+    const weekday = parts.find((p) => p.type === "weekday")?.value || "";
+    if (weekday === "Sat" || weekday === "Sun") return false;
+    const hour = Number(parts.find((p) => p.type === "hour")?.value || 0);
+    const minute = Number(parts.find((p) => p.type === "minute")?.value || 0);
+    const mins = hour * 60 + minute;
+    return mins >= hub.openMin && mins < hub.closeMin;
+  } catch {
+    return false;
+  }
+}
+
 function getToneFill(tone: GlobeTone, isHud: boolean, isDark: boolean): { fill: string; stroke: string } {
   if (tone === "red") {
     return isHud
@@ -182,6 +219,17 @@ export default function InteractiveGlobe({
   }, []);
 
   const graticule = useMemo(() => geoGraticule10(), []);
+
+  // Compute live open/closed exchange hub status (refreshes every 60s)
+  const [exchangeNow, setExchangeNow] = useState<Date>(() => new Date());
+  useEffect(() => {
+    const id = window.setInterval(() => setExchangeNow(new Date()), 60_000);
+    return () => window.clearInterval(id);
+  }, []);
+  const exchangeStatuses = useMemo(
+    () => EXCHANGE_HUBS.map((hub) => ({ ...hub, isOpen: isExchangeOpenNow(hub, exchangeNow) })),
+    [exchangeNow],
+  );
 
   // Build numeric highlight lookup
   const numericHighlights = useMemo(() => {
@@ -396,6 +444,26 @@ export default function InteractiveGlobe({
           }
           ctx.restore();
 
+          // 5b. Live Financial Exchange Hub Dots directly on the 3D sphere
+          for (const hub of exchangeStatuses) {
+            if (!isPointVisible(hub.coords, rot)) continue;
+            const pt = projection(hub.coords);
+            if (!pt) continue;
+            if (hub.isOpen) {
+              ctx.beginPath();
+              ctx.arc(pt[0], pt[1], 6.5, 0, Math.PI * 2);
+              ctx.fillStyle = "rgba(16, 185, 129, 0.24)";
+              ctx.fill();
+            }
+            ctx.beginPath();
+            ctx.arc(pt[0], pt[1], 3, 0, Math.PI * 2);
+            ctx.fillStyle = hub.isOpen ? "#10b981" : isHud ? "#64748b" : "#94a3b8";
+            ctx.fill();
+            ctx.strokeStyle = isDark ? "#050a12" : "#ffffff";
+            ctx.lineWidth = 1;
+            ctx.stroke();
+          }
+
           // 6. Crisp Sphere Rim Border
           ctx.beginPath();
           path({ type: "Sphere" });
@@ -442,7 +510,7 @@ export default function InteractiveGlobe({
 
     rafId = requestAnimationFrame(renderFrame);
     return () => cancelAnimationFrame(rafId);
-  }, [size, zoom, isHud, isDark, autoRotate, countries, graticule, numericHighlights, regionPins, eventPins, showRegionPins, showEventPins]);
+  }, [size, zoom, isHud, isDark, autoRotate, countries, graticule, numericHighlights, exchangeStatuses, regionPins, eventPins, showRegionPins, showEventPins]);
 
   // Helper to get current projection for hit testing
   const getCurrentProjection = () => {
@@ -546,6 +614,23 @@ export default function InteractiveGlobe({
         className="h-full w-full cursor-grab active:cursor-grabbing"
         aria-label="Interaktiver 3D-Weltmarkt-Globus"
       />
+
+      {/* Live Global Exchange Status Strip (top center) */}
+      <div className="absolute left-1/2 top-3 z-20 hidden -translate-x-1/2 items-center gap-2 rounded-full border border-black/10 bg-white/88 px-3 py-1 text-[9px] font-bold uppercase tracking-[0.12em] text-slate-700 backdrop-blur-sm dark:border-white/12 dark:bg-[#0c121c]/88 dark:text-slate-300 md:flex">
+        {exchangeStatuses.map((hub) => (
+          <button
+            key={hub.code}
+            type="button"
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={() => onSelectRegion(hub.region)}
+            title={`${hub.city} (${hub.code}): ${hub.isOpen ? "Geöffnet" : "Geschlossen"}`}
+            className="inline-flex items-center gap-1 whitespace-nowrap transition hover:text-slate-950 dark:hover:text-white"
+          >
+            <span className={`h-1.5 w-1.5 rounded-full ${hub.isOpen ? "bg-emerald-500" : "bg-slate-400/70 dark:bg-slate-600"}`} />
+            <span>{hub.code}</span>
+          </button>
+        ))}
+      </div>
 
       {/* Auto-rotation toggle pill (bottom center) */}
       <button

@@ -2127,7 +2127,7 @@ export default function WorldMarketMap({
           ) : null}
         </div>
 
-        <div className="hidden items-start gap-5 sm:grid xl:items-start xl:grid-cols-[1.3fr_0.7fr]">
+        <div className="hidden items-start gap-5 sm:grid grid-cols-1">
           <div className="world-map-shell relative hidden h-fit overflow-hidden rounded-[2rem] border border-black/8 dark:border-white/10 bg-[#eaf0f6] dark:bg-[#18181b] p-4 sm:block sm:p-5">
             <div
               className="world-map-canvas interactive-world-map relative w-full min-h-[260px] max-h-[min(76vh,760px)] [aspect-ratio:16/8.6] overflow-hidden rounded-[1.4rem] border border-black/6 bg-[#f5f5f7] dark:bg-[#121214] sm:min-h-[320px] xl:min-h-[430px]"
@@ -2551,12 +2551,12 @@ export default function WorldMarketMap({
             </div>
           </div>
 
-          <div className="space-y-3 xl:max-h-[720px] xl:overflow-y-auto xl:pr-1">
-            <div className="rounded-[1.5rem] border border-black/8 dark:border-white/10 bg-white/85 dark:bg-white/5 p-4">
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+            <div className="min-w-0 overflow-hidden rounded-[1.5rem] border border-black/8 dark:border-white/10 bg-white/85 dark:bg-white/5 p-4">
               <div className="text-[11px] font-extrabold uppercase tracking-[0.22em] text-slate-500 dark:text-neutral-400">
                 Kartenstatus
               </div>
-              <div className="mt-3 grid gap-2 text-xs text-slate-500 dark:text-neutral-400 sm:grid-cols-3 xl:grid-cols-1">
+              <div className="mt-3 grid gap-2 text-xs text-slate-500 dark:text-neutral-400 grid-cols-1">
                 <div className="rounded-[0.9rem] border border-black/8 dark:border-white/10 bg-white/75 dark:bg-white/5 px-3 py-2">
                   Ereignisse <span className="font-bold text-slate-900 dark:text-white">{mapSignalSummary.total}</span>
                 </div>
@@ -2570,18 +2570,18 @@ export default function WorldMarketMap({
             </div>
 
             {displayRegion && (
-              <div className="rounded-[1.5rem] border border-black/8 dark:border-white/10 bg-white/85 dark:bg-white/5 p-4">
-                <div className="flex items-center justify-between gap-3">
-                  <div>
+              <div className="min-w-0 overflow-hidden rounded-[1.5rem] border border-black/8 dark:border-white/10 bg-white/85 dark:bg-white/5 p-4">
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div className="min-w-0">
                     <div className="text-[11px] font-extrabold uppercase tracking-[0.22em] text-slate-500 dark:text-neutral-400">
                       Regionsfokus
                     </div>
-                    <div className="mt-2 text-xl font-black text-slate-900 dark:text-white">
+                    <div className="mt-1.5 break-words text-xl font-black text-slate-900 dark:text-white">
                       {regionDisplayLabel(displayRegion.label)}
                     </div>
                   </div>
                   <div
-                    className={`rounded-full px-3 py-1.5 text-[10px] font-extrabold uppercase tracking-[0.16em] ${tonePillClass(displayRegion.tone)}`}
+                    className={`shrink-0 rounded-full px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-[0.14em] ${tonePillClass(displayRegion.tone)}`}
                   >
                     {localizeMarketRegime(displayRegion.tone)}
                   </div>
@@ -2654,14 +2654,14 @@ export default function WorldMarketMap({
                         }}
                         className="block w-full rounded-[0.95rem] border border-black/8 dark:border-white/10 bg-white/75 dark:bg-white/5 px-3 py-2 text-left transition-colors hover:bg-white dark:hover:bg-white/10"
                       >
-                        <div className="flex items-center justify-between gap-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
                           <div className="text-[10px] font-extrabold uppercase tracking-[0.14em] text-slate-700 dark:text-neutral-200">
                             {item.place}
                           </div>
-                          <div className="flex items-center gap-2 text-[10px] font-extrabold uppercase tracking-[0.14em] text-slate-400 dark:text-neutral-400">
+                          <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-extrabold uppercase tracking-[0.12em] text-slate-400 dark:text-neutral-400">
                             <span>{item.events} Ereignisse</span>
                             <span>|</span>
-                            <span>{item.actionable} handlungsrelevant</span>
+                            <span>{item.actionable} aktiv</span>
                           </div>
                         </div>
                         <div className="mt-2 h-2 overflow-hidden rounded-full bg-black/5 dark:bg-white/10">
@@ -2698,8 +2698,8 @@ export default function WorldMarketMap({
             )}
 
             {displayRegion ? (
-              <div className="rounded-[1.5rem] border border-black/8 dark:border-white/10 bg-white/85 dark:bg-white/5 p-4">
-                <div className="flex items-center justify-between gap-3">
+              <div className="min-w-0 overflow-hidden rounded-[1.5rem] border border-black/8 dark:border-white/10 bg-white/85 dark:bg-white/5 p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="text-[11px] font-extrabold uppercase tracking-[0.22em] text-slate-500 dark:text-neutral-400">
                     Regionsdetails
                   </div>
@@ -3272,8 +3272,8 @@ export default function WorldMarketMap({
               </div>
             </div>
 
-            <div className="rounded-[1.5rem] border border-black/8 dark:border-white/10 bg-white/85 dark:bg-white/5 p-4">
-              <div className="flex items-center justify-between gap-3">
+            <div className="min-w-0 overflow-hidden rounded-[1.5rem] border border-black/8 dark:border-white/10 bg-white/85 dark:bg-white/5 p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="text-[11px] font-extrabold uppercase tracking-[0.22em] text-slate-500 dark:text-neutral-400">
                   Kontra-Radar
                 </div>
@@ -3322,21 +3322,21 @@ export default function WorldMarketMap({
           {timeline.slice(0, 3).map((item: any) => (
             <div
               key={item.stage}
-              className="rounded-[1.5rem] border border-black/8 dark:border-white/10 bg-white/78 dark:bg-white/5 p-4"
+              className="min-w-0 overflow-hidden rounded-[1.5rem] border border-black/8 dark:border-white/10 bg-white/78 dark:bg-white/5 p-4"
             >
               <div className="text-[10px] font-extrabold uppercase tracking-[0.16em] text-slate-500 dark:text-neutral-400">
                 {item.stage}
               </div>
-              <div className="mt-2 flex items-center justify-between gap-3">
+              <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
                 <div className="text-lg font-black text-slate-900 dark:text-white">{item.label}</div>
-                <div className={`rounded-full px-2 py-1 text-[9px] font-extrabold uppercase tracking-[0.16em] ${tonePillClass(item.tone)}`}>
+                <div className={`shrink-0 rounded-full px-2 py-1 text-[9px] font-extrabold uppercase tracking-[0.12em] ${tonePillClass(item.tone)}`}>
                   {localizeMarketRegime(item.tone)}
                 </div>
               </div>
               <div className={`mt-3 text-2xl font-black ${textToneClass(item.tone)}`}>
                 {formatPct(item.move)}
               </div>
-              <div className="mt-2 text-sm leading-6 text-slate-600 dark:text-neutral-300">{item.driver}</div>
+              <div className="mt-2 break-words text-sm leading-6 text-slate-600 [hyphens:auto] dark:text-neutral-300">{item.driver}</div>
             </div>
           ))}
         </div>

@@ -8411,6 +8411,346 @@ async def get_live_web_alerts_feed(since_ms: int = 0, limit: int = 15):
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
+
+def _build_top_long_short_radar() -> Dict[str, Any]:
+    """Assemble Top-3 LONG and Top-3 SHORT setups with Entry, Stop-Loss, Target and R:R."""
+    brief = get_morning_brief_service().get_cached_or_last_brief() or {}
+    if not brief:
+        try:
+            snapshot = get_portfolio_manager().get_all_portfolios()
+            brief = get_morning_brief_service().get_brief_fast(snapshot, False) or {}
+        except Exception:
+            brief = {}
+
+    longs_by_ticker: Dict[str, Dict[str, Any]] = {}
+    shorts_by_ticker: Dict[str, Dict[str, Any]] = {}
+
+    def _to_float(val: Any) -> Optional[float]:
+        try:
+            if val is None or val == "":
+                return None
+            f = float(val)
+            return f if np.isfinite(f) else None
+        except Exception:
+            return None
+
+    def _register_candidate(
+        ticker: str,
+        direction: str,
+        score: float,
+        spot: Optional[float],
+        entry: Optional[float],
+        stop: Optional[float],
+        tp1: Optional[float],
+        tp2: Optional[float],
+        change_pct: Optional[float],
+        setup_type: str,
+        reason: str,
+        trigger: str,
+        source: str,
+        name: str = "",
+    ):
+        sym = str(ticker or "").strip().upper()
+        if not sym or len(sym) > 12:
+            return
+        d = "SHORT" if str(direction).upper().startswith("SHORT") or "BEAR" in str(direction).upper() else "LONG"
+        bucket = shorts_by_ticker if d == "SHORT" else longs_by_ticker
+
+        # Fill missing spot from realtime/data_fetcher if needed later; compute clean ATR-proxy levels if spot available
+        p = spot or entry
+        if p and p > 0:
+            if entry is None:
+                entry = round(p, 2)
+            if d == "LONG":
+                if stop is None or stop >= entry:
+                    stop = round(entry * 0.968, 2)
+                risk = max(entry - stop, entry * 0.015)
+                if tp1 is None or tp1 <= entry:
+                    tp1 = round(entry + risk * 2.0, 2)
+                if tp2 is None or tp2 <= tp1:
+                    tp2 = round(entry + risk * 3.0, 2)
+                rr = round((tp1 - entry) / max(entry - stop, 1e-6), 2)
+            else:
+                if stop is None or stop <= entry:
+                    stop = round(entry * 1.032, 2)
+                risk = max(stop - entry, entry * 0.015)
+                if tp1 is None or tp1 >= entry:
+                    tp1 = round(max(0.01, entry - risk * 2.0), 2)
+                if tp2 is None or tp2 >= tp1:
+                    tp2 = round(max(0.01, entry - risk * 3.0), 2)
+                rr = round((entry - tp1) / max(stop - entry, 1e-6), 2)
+        else:
+            rr = 2.0
+
+        cand = {
+            "ticker": sym,
+            "name": name or sym,
+            "direction": d,
+            "score": int(max(10, min(99, round(score)))),
+            "spot_price": round(p, 2) if p else None,
+            "entry_price": round(entry, 2) if entry else None,
+            "stop_loss": round(stop, 2) if stop else None,
+            "target_1": round(tp1, 2) if tp1 else None,
+            "target_2": round(tp2, 2) if tp2 else None,
+            "rr_ratio": rr,
+            "change_pct": round(change_pct, 2) if change_pct is not None else None,
+            "setup_type": setup_type,
+            "reason": reason,
+            "trigger": trigger,
+            "source": source,
+        }
+        prev = bucket.get(sym)
+        if not prev or cand["score"] > prev["score"]:
+            bucket[sym] = cand
+
+    # 1. Explicit trade_setups from Morning Brief
+    for s in (brief.get("trade_setups") or [])[:16]:
+        if not isinstance(s, dict):
+            continue
+        sym = str(s.get("ticker") or "").upper()
+        raw_dir = str(s.get("trade_direction") or s.get("direction") or "").upper()
+        if not sym:
+            continue
+        if "SHORT" in raw_dir or "SELL" in raw_dir or "BEAR" in raw_dir:
+            d = "SHORT"
+        elif "LONG" in raw_dir or "BUY" in raw_dir or "BULL" in raw_dir:
+            d = "LONG"
+        else:
+            chg = _to_float(s.get("change_1d") or s.get("change_pct")) or 0.0
+            d = "SHORT" if chg < -1.0 else "LONG"
+        _register_candidate(
+            ticker=sym,
+            direction=d,
+            score=float(_to_float(s.get("score") or s.get("confidence") or 76) or 76),
+            spot=_to_float(s.get("current_price") or s.get("price")),
+            entry=_to_float(s.get("entry_price") or s.get("entry")),
+            stop=_to_float(s.get("stop_loss")),
+            tp1=_to_float(s.get("target_1") or s.get("target_price")),
+            tp2=_to_float(s.get("target_2")),
+            change_pct=_to_float(s.get("change_1d") or s.get("change_pct")),
+            setup_type=str(s.get("setup_type") or ("Short-Breakdown" if d == "SHORT" else "Long-Breakout")),
+            reason=str(s.get("thesis") or s.get("summary") or f"{d}-Setup aus dem aktuellen Markt-Briefing."),
+            trigger=str(s.get("entry_trigger") or s.get("trigger") or ("Bestätigung über VWAP / 5m-Hoch abwarten." if d == "LONG" else "Bruch unter VWAP / Intraday-Support abwarten.")),
+            source="Morning Brief Setup",
+            name=str(s.get("name") or s.get("company_name") or sym),
+        )
+
+    # 2. Fresh Earnings/Revenue Flash Results (LONG & SHORT)
+    for er in (brief.get("earnings_results") or [])[:10]:
+        if not isinstance(er, dict):
+            continue
+        sym = str(er.get("ticker") or "").upper()
+        d = str(er.get("trade_direction") or "").upper()
+        if not sym or d not in {"LONG", "SHORT"}:
+            continue
+        ext_pct = _to_float(er.get("extended_change_pct"))
+        status_txt = str(er.get("status") or "").upper()
+        _register_candidate(
+            ticker=sym,
+            direction=d,
+            score=84.0 if status_txt in {"BEAT", "MISS"} else 74.0,
+            spot=_to_float(er.get("price") or er.get("current_price")),
+            entry=_to_float(er.get("entry_price")),
+            stop=_to_float(er.get("stop_loss")),
+            tp1=_to_float(er.get("target_1")),
+            tp2=None,
+            change_pct=ext_pct,
+            setup_type=f"Earnings {status_txt or d}",
+            reason=str(er.get("summary") or f"Quartalszahlen-Impuls ({status_txt}) mit klarer Richtungsreaktion."),
+            trigger=str(er.get("entry_trigger") or ("Einstieg nach 5m-Opening-Range-Bestätigung." if d == "LONG" else "Short bei VWAP-Reject / Bruch des 5m-Tiefs.")),
+            source="Earnings Flash",
+            name=str(er.get("company_name") or sym),
+        )
+
+    # 3. Market Movers (Gainers -> LONG momentum, Losers -> SHORT breakdown)
+    movers = brief.get("market_movers") or {}
+    for g in (movers.get("gainers") or [])[:8]:
+        if not isinstance(g, dict):
+            continue
+        sym = str(g.get("ticker") or g.get("symbol") or "").upper()
+        chg = _to_float(g.get("change_1d") or g.get("change_1w") or g.get("change_pct"))
+        if not sym or (chg is not None and chg < 0.8):
+            continue
+        _register_candidate(
+            ticker=sym,
+            direction="LONG",
+            score=min(92.0, 68.0 + abs(chg or 2.0) * 1.6),
+            spot=_to_float(g.get("price") or g.get("current_price")),
+            entry=None,
+            stop=None,
+            tp1=None,
+            tp2=None,
+            change_pct=chg,
+            setup_type="Momentum-Breakout",
+            reason=f"Relative Stärke ({chg:+.2f}%) gegen den Gesamtmarkt – bullisches Momentum-Setup." if chg is not None else "Starker Aufwärtstrend im aktuellen Marktumfeld.",
+            trigger="Rücksetzer an VWAP / EMA9 oder Ausbruch über das Tageshoch mit Volumen.",
+            source="Marktmover Long",
+            name=str(g.get("name") or sym),
+        )
+
+    for l_item in (movers.get("losers") or [])[:8]:
+        if not isinstance(l_item, dict):
+            continue
+        sym = str(l_item.get("ticker") or l_item.get("symbol") or "").upper()
+        chg = _to_float(l_item.get("change_1d") or l_item.get("change_1w") or l_item.get("change_pct"))
+        if not sym or (chg is not None and chg > -0.8):
+            continue
+        _register_candidate(
+            ticker=sym,
+            direction="SHORT",
+            score=min(92.0, 68.0 + abs(chg or 2.0) * 1.4),
+            spot=_to_float(l_item.get("price") or l_item.get("current_price")),
+            entry=None,
+            stop=None,
+            tp1=None,
+            tp2=None,
+            change_pct=chg,
+            setup_type="Relative-Weakness Short",
+            reason=f"Deutliche Schwäche ({chg:+.2f}%) mit Verkaufsdruck – Short-Fortsetzungs-Setup." if chg is not None else "Anhaltender Abwärtsdruck unter kurzfristigen Durchschnitten.",
+            trigger="Short bei schwachem Pullback an VWAP / Widerstand oder Bruch des Tagestiefs.",
+            source="Marktmover Short",
+            name=str(l_item.get("name") or sym),
+        )
+
+    top_longs = sorted(longs_by_ticker.values(), key=lambda x: x["score"], reverse=True)[:3]
+    top_shorts = sorted(shorts_by_ticker.values(), key=lambda x: x["score"], reverse=True)[:3]
+
+    # Enrich any missing spot/entry/stop/tp prices from quick quotes
+    missing_syms = [c["ticker"] for c in (top_longs + top_shorts) if not c.get("spot_price")]
+    if missing_syms:
+        try:
+            fetcher = get_data_fetcher()
+            for sym in missing_syms[:6]:
+                q = fetcher.get_quick_quote(sym) if hasattr(fetcher, "get_quick_quote") else None
+                px = _to_float((q or {}).get("price"))
+                if px and px > 0:
+                    for c in (top_longs + top_shorts):
+                        if c["ticker"] == sym and not c.get("spot_price"):
+                            c["spot_price"] = round(px, 2)
+                            c["entry_price"] = round(px, 2)
+                            if c["direction"] == "LONG":
+                                c["stop_loss"] = round(px * 0.968, 2)
+                                risk = px - c["stop_loss"]
+                                c["target_1"] = round(px + risk * 2.0, 2)
+                                c["target_2"] = round(px + risk * 3.0, 2)
+                            else:
+                                c["stop_loss"] = round(px * 1.032, 2)
+                                risk = c["stop_loss"] - px
+                                c["target_1"] = round(max(0.01, px - risk * 2.0), 2)
+                                c["target_2"] = round(max(0.01, px - risk * 3.0), 2)
+                            c["rr_ratio"] = 2.0
+        except Exception:
+            pass
+
+    telegram_configured = bool(os.getenv("TELEGRAM_BOT_TOKEN") and os.getenv("TELEGRAM_CHAT_ID"))
+    return {
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "macro_regime": brief.get("macro_regime") or "neutral",
+        "top_longs": top_longs,
+        "top_shorts": top_shorts,
+        "push_status": {
+            "telegram_configured": telegram_configured,
+            "browser_push_available": True,
+            "live_banner_active": True,
+        },
+    }
+
+
+@app.get("/api/signals/top-long-short")
+async def get_top_long_short_signals():
+    """Return Top-3 LONG and Top-3 SHORT setups with Entry, Stop-Loss, Target & CRV."""
+    try:
+        payload = await asyncio.to_thread(_build_top_long_short_radar)
+        return convert_numpy_types(payload)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+class PushTopSetupsRequest(BaseModel):
+    mode: str = "top_setups"  # "test" | "top_setups" | "single"
+    ticker: Optional[str] = None
+    direction: Optional[str] = None
+
+
+@app.post("/api/alerts/push-top-setups")
+async def push_top_long_short_setups(req: PushTopSetupsRequest):
+    """Trigger an immediate Push (Web-Banner + Browser-Push + Telegram) for Test or Top Long/Short setups."""
+    try:
+        svc = get_email_alert_service()
+        radar = await asyncio.to_thread(_build_top_long_short_radar)
+        events: List[Dict[str, Any]] = []
+        subject = "Broker Freund Live Push"
+
+        if req.mode == "test":
+            subject = "Broker Freund Test-Push"
+            events.append(
+                {
+                    "event_key": f"test-push:{int(time.time())}",
+                    "category": "test_push",
+                    "ticker": "NVDA",
+                    "trade_direction": "LONG",
+                    "title": "Test-Push aktiv – LONG & SHORT Radar bereit",
+                    "line": "Verbindungstest erfolgreich: Live-Banner, Browser-Push und Telegram-Kanal sind einsatzbereit.",
+                    "entry_trigger": "Kein echter Trade – nur Kanalprüfung.",
+                    "source_label": "Push-Diagnose",
+                }
+            )
+        else:
+            candidates = list(radar.get("top_longs") or [])[:2] + list(radar.get("top_shorts") or [])[:2]
+            if req.ticker:
+                t_up = req.ticker.strip().upper()
+                matched = [c for c in (radar.get("top_longs", []) + radar.get("top_shorts", [])) if c["ticker"] == t_up]
+                if matched:
+                    candidates = matched[:1]
+            subject = "Top LONG & SHORT Push-Setups"
+            for c in candidates:
+                d = c["direction"]
+                entry_s = f"${c['entry_price']:.2f}" if c.get("entry_price") else "Markt"
+                sl_s = f"${c['stop_loss']:.2f}" if c.get("stop_loss") else "n/a"
+                tp_s = f"${c['target_1']:.2f}" if c.get("target_1") else "n/a"
+                events.append(
+                    {
+                        "event_key": f"top-radar:{int(time.time())}:{c['ticker']}:{d}",
+                        "category": "top_long_short_radar",
+                        "ticker": c["ticker"],
+                        "trade_direction": d,
+                        "reaction_pct": c.get("change_pct"),
+                        "entry_trigger": c.get("trigger") or "",
+                        "stop_loss": c.get("stop_loss"),
+                        "target_1": c.get("target_1"),
+                        "title": f"{c['ticker']} {d}-Setup ({c['setup_type']} · Score {c['score']}/100)",
+                        "line": f"{c['ticker']} {d}: Einstieg {entry_s} | Stop {sl_s} | Ziel {tp_s} (CRV {c['rr_ratio']}:1) – {c['reason']}",
+                        "source_label": c.get("source") or "Top Long/Short Radar",
+                    }
+                )
+
+        if not events:
+            return {"ok": False, "message": "Aktuell keine aktiven Setups zum Pushen gefunden."}
+
+        # Record into live web alerts feed + WebPush
+        svc._record_live_web_alerts(events, subject)
+
+        # Also dispatch to Telegram if configured
+        telegram_sent = False
+        try:
+            cfg = svc._load_config() if hasattr(svc, "_load_config") else None
+            if cfg and os.getenv("TELEGRAM_BOT_TOKEN") and os.getenv("TELEGRAM_CHAT_ID"):
+                telegram_sent = bool(svc._send_telegram(cfg, events, subject))
+        except Exception:
+            telegram_sent = False
+
+        return {
+            "ok": True,
+            "pushed_count": len(events),
+            "channels": {
+                "web_banner": True,
+                "telegram": telegram_sent,
+            },
+            "alerts": events,
+        }
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
 @app.get("/api/settings/profile")
 async def get_workspace_profile():
     try:

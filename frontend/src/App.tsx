@@ -5,6 +5,7 @@ import LoadingState from "./components/LoadingState";
 import ErrorBoundary from "./components/ErrorBoundary";
 import AdminHealthPanel from "./components/AdminHealthPanel";
 import ProviderStatePanel, { useSlowProviderState } from "./components/ProviderStatePanel";
+import { TopLongShortRadar } from "./components/TopLongShortRadar";
 import { usePortfolios } from "./hooks/usePortfolios";
 import type { Holding, Portfolio } from "./hooks/usePortfolios";
 import { CurrencyProvider, useCurrency } from "./context/CurrencyContext";
@@ -2077,6 +2078,27 @@ function AppContent() {
                 </div>
               ))}
             </div>
+
+            <ErrorBoundary>
+              <TopLongShortRadar
+                onAnalyzeTicker={(ticker) => {
+                  setActiveTab("analyze");
+                  handleSearch(ticker);
+                }}
+                browserPushPermission={browserPushPermission}
+                onRequestBrowserPush={requestBrowserPushPermission}
+                onPushTriggered={() => {
+                  void fetch("/api/alerts/live-feed?limit=8")
+                    .then((r) => (r.ok ? r.json() : null))
+                    .then((payload) => {
+                      if (Array.isArray(payload?.alerts)) {
+                        setLiveWebAlerts(payload.alerts);
+                      }
+                    })
+                    .catch(() => {});
+                }}
+              />
+            </ErrorBoundary>
 
             <div className="surface-panel flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-black/8 bg-white/85 px-4 py-2.5 dark:border-white/10 dark:bg-[#141416]/90">
               <div className="flex items-center gap-2">

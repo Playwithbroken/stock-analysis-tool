@@ -253,7 +253,7 @@ export default function PortfolioView({
   onAnalyzeStock,
   onRefresh,
 }: PortfolioViewProps) {
-  const { currency, formatPrice } = useCurrency();
+  const { currency, formatPrice, convert, exchangeRate } = useCurrency();
   const [selectedPortfolio, setSelectedPortfolio] = useState<string | null>(null);
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [showAddHoldingModal, setShowAddHoldingModal] = useState(false);
@@ -289,6 +289,7 @@ export default function PortfolioView({
   const [newAlertSymbol, setNewAlertSymbol] = useState("");
   const [newAlertDirection, setNewAlertDirection] = useState<"above" | "below">("above");
   const [newAlertTarget, setNewAlertTarget] = useState("");
+  const [alertLivePriceUsd, setAlertLivePriceUsd] = useState<number | null>(null);
   const [advisoryProfile, setAdvisoryProfile] = useState<AdvisoryProfile | null>(null);
   const [portfolioAdvisory, setPortfolioAdvisory] = useState<PortfolioAdvisoryCheck | null>(null);
   const [portfolioAdvisoryLoading, setPortfolioAdvisoryLoading] = useState(false);
@@ -557,12 +558,45 @@ export default function PortfolioView({
     };
   }, []);
 
-  const createPriceAlert = async () => {
-    const symbol = newAlertSymbol.trim().toUpperCase();
-    const target = Number(newAlertTarget);
-    if (!symbol || !Number.isFinite(target) || target <= 0) {
+  useEffect(() => {
+    const cleanSym = newAlertSymbol.trim().toUpperCase();
+    if (!cleanSym) {
+      setAlertLivePriceUsd(null);
       return;
     }
+    const matchedHolding = analysis?.holdings?.find((h) => h.ticker?.toUpperCase() === cleanSym);
+    if (matchedHolding?.current_price && Number.isFinite(Number(matchedHolding.current_price))) {
+      setAlertLivePriceUsd(Number(matchedHolding.current_price));
+      return;
+    }
+    let cancelled = false;
+    const timer = window.setTimeout(async () => {
+      try {
+        const res = await fetch(`/api/quick/${encodeURIComponent(cleanSym)}`);
+        if (res.ok) {
+          const payload = await res.json();
+          const p = Number(payload?.price);
+          if (!cancelled && Number.isFinite(p) && p > 0) {
+            setAlertLivePriceUsd(p);
+          }
+        }
+      } catch {
+        // ignore
+      }
+    }, 320);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [newAlertSymbol, analysis?.holdings]);
+
+  const createPriceAlert = async () => {
+    const symbol = newAlertSymbol.trim().toUpperCase();
+    const rawTarget = Number(newAlertTarget);
+    if (!symbol || !Number.isFinite(rawTarget) || rawTarget <= 0) {
+      return;
+    }
+    const targetUsd = currency === "EUR" && exchangeRate > 0 ? rawTarget / exchangeRate : rawTarget;
     try {
       const response = await fetch("/api/alerts", {
         method: "POST",
@@ -570,7 +604,7 @@ export default function PortfolioView({
         body: JSON.stringify({
           symbol,
           direction: newAlertDirection,
-          target_price: target,
+          target_price: Number(targetUsd.toFixed(4)),
           cooldown_minutes: 5,
           enabled: true,
         }),
@@ -699,7 +733,7 @@ export default function PortfolioView({
     setEditHoldingShares(String(holding.shares ?? ""));
     setEditHoldingBuyPrice(
       holding.buyPrice != null && Number.isFinite(Number(holding.buyPrice))
-        ? String(holding.buyPrice)
+        ? convert(Number(holding.buyPrice), "USD").toFixed(2)
         : "",
     );
     setEditHoldingPurchaseDate(holding.purchaseDate?.slice(0, 10) || "");
@@ -716,9 +750,13 @@ export default function PortfolioView({
   const saveHoldingEdit = async () => {
     if (!currentPortfolio || !editingHoldingTicker) return;
     const parsedShares = Number(editHoldingShares);
-    const parsedBuyPrice = editHoldingBuyPrice.trim() === "" ? undefined : Number(editHoldingBuyPrice);
+    const rawBuyPrice = editHoldingBuyPrice.trim() === "" ? undefined : Number(editHoldingBuyPrice);
     if (!Number.isFinite(parsedShares) || parsedShares <= 0) return;
-    if (parsedBuyPrice !== undefined && (!Number.isFinite(parsedBuyPrice) || parsedBuyPrice <= 0)) return;
+    if (rawBuyPrice !== undefined && (!Number.isFinite(rawBuyPrice) || rawBuyPrice <= 0)) return;
+    const parsedBuyPrice =
+      rawBuyPrice !== undefined && currency === "EUR" && exchangeRate > 0
+        ? rawBuyPrice / exchangeRate
+        : rawBuyPrice;
 
     setSavingHoldingEdit(true);
     try {
@@ -1573,7 +1611,7 @@ export default function PortfolioView({
                 </div>
               </div>
 
-              <div className="mt-4 grid gap-3 md:grid-cols-[1fr_180px_140px_120px]">
+              <div className="mt-4 grid gap-3 md:grid-cols-[1fr_180px_160px_140px]">
                 <input
                   value={newAlertSymbol}
                   onChange={(e) => setNewAlertSymbol(e.target.value.toUpperCase())}
@@ -1593,8 +1631,8 @@ export default function PortfolioView({
                   onChange={(e) => setNewAlertTarget(e.target.value)}
                   type="number"
                   step="0.01"
-                  placeholder="Zielkurs"
-                  className="rounded-xl border border-black/8 bg-white px-4 py-3 text-sm font-semibold text-slate-800 dark:border-white/10 dark:bg-white/5 dark:text-white"
+                  placeholder={`Zielkurs (${currency})`}
+                  className="rounded-xl border border-black/8 bg-white px-4 py-3 text-sm font-semibold tabular-nums text-slate-800 dark:border-white/10 dark:bg-white/5 dark:text-white"
                 />
                 <button
                   onClick={createPriceAlert}
@@ -1603,6 +1641,34 @@ export default function PortfolioView({
                   Alarm hinzufügen
                 </button>
               </div>
+              {alertLivePriceUsd !== null ? (
+                <div className="mt-2.5 flex flex-wrap items-center gap-2 text-xs">
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/25 bg-emerald-500/10 px-2.5 py-1 font-extrabold text-emerald-700 dark:text-emerald-300">
+                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                    Live-Spot ({newAlertSymbol.trim().toUpperCase()}): {formatPrice(alertLivePriceUsd)}
+                  </span>
+                  {[
+                    { label: "-5%", mult: 0.95, dir: "below" as const },
+                    { label: "-2%", mult: 0.98, dir: "below" as const },
+                    { label: "Spot", mult: 1.0, dir: newAlertDirection },
+                    { label: "+2%", mult: 1.02, dir: "above" as const },
+                    { label: "+5%", mult: 1.05, dir: "above" as const },
+                  ].map((preset) => (
+                    <button
+                      key={preset.label}
+                      type="button"
+                      onClick={() => {
+                        const convertedSpot = convert(alertLivePriceUsd, "USD");
+                        setNewAlertTarget((convertedSpot * preset.mult).toFixed(2));
+                        setNewAlertDirection(preset.dir);
+                      }}
+                      className="rounded-lg border border-black/10 dark:border-white/12 bg-white/80 dark:bg-white/10 px-2.5 py-1 text-[11px] font-bold text-slate-700 dark:text-slate-200 transition-colors hover:bg-black/5 dark:hover:bg-white/20"
+                    >
+                      {preset.label}
+                    </button>
+                  ))}
+                </div>
+              ) : null}
 
               <div className="mt-5 overflow-x-auto">
                 <table className="min-w-full">
@@ -2239,8 +2305,19 @@ export default function PortfolioView({
                                     />
                                   </label>
                                   <label className="block">
-                                    <div className="mb-1 text-[10px] font-extrabold uppercase tracking-[0.16em] text-slate-500 dark:text-slate-400">
-                                      Kaufkurs ({currency})
+                                    <div className="mb-1 flex items-center justify-between gap-2 text-[10px] font-extrabold uppercase tracking-[0.16em] text-slate-500 dark:text-slate-400">
+                                      <span>Kaufkurs ({currency})</span>
+                                      {holding.current_price ? (
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            setEditHoldingBuyPrice(convert(Number(holding.current_price), "USD").toFixed(2))
+                                          }
+                                          className="rounded-full bg-emerald-500/10 px-2 py-0.5 text-[9px] font-extrabold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/20"
+                                        >
+                                          Live ({formatPrice(holding.current_price)}) übernehmen
+                                        </button>
+                                      ) : null}
                                     </div>
                                     <input
                                       type="number"
@@ -2249,7 +2326,7 @@ export default function PortfolioView({
                                       value={editHoldingBuyPrice}
                                       onChange={(e) => setEditHoldingBuyPrice(e.target.value)}
                                       placeholder="Optional"
-                                      className="w-full rounded-xl border border-black/8 bg-white px-3 py-2.5 text-sm font-semibold text-slate-800 dark:border-white/10 dark:bg-[#1c1c1e] dark:text-white"
+                                      className="w-full rounded-xl border border-black/8 bg-white px-3 py-2.5 text-sm font-semibold tabular-nums text-slate-800 dark:border-white/10 dark:bg-[#1c1c1e] dark:text-white"
                                     />
                                   </label>
                                   <label className="block">

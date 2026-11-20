@@ -1,9 +1,72 @@
 import React, { useEffect, useRef, useState } from "react";
-import { X, Send, Bot, User, ChevronUp, ChevronDown } from "lucide-react";
+import { X, Send, Bot, User, ChevronUp, ChevronDown, ShieldAlert, Scale, Bell, ArrowUpRight, CheckCircle2 } from "lucide-react";
+import { useCurrency } from "../context/CurrencyContext";
+
+interface PreTradeCardData {
+  symbol: string;
+  spot_price: number;
+  planned_amount: number;
+  shares_count: number;
+  stop_loss_price: number;
+  stop_distance_pct: number;
+  target_1_price: number;
+  target_2_price: number;
+  risk_at_stop: number;
+  one_pct_risk_position: number;
+  new_weight_pct: number;
+  dcf_fair_value?: number | null;
+  dcf_upside_pct?: number | null;
+  fcf_method?: string | null;
+  annual_vol_pct: number;
+  status_badge: string;
+  devil_checks: Array<{ label: string; tone: "good" | "warn" | "neutral" | string; text: string }>;
+  expanded_by_default?: boolean;
+}
+
+interface ComparisonItemData {
+  symbol: string;
+  company_name?: string;
+  price?: number | null;
+  change_1w: number;
+  score_100: number;
+  tech_100: number;
+  fund_100: number;
+  dcf_fair_value?: number | null;
+  dcf_upside_pct?: number | null;
+  pe_ratio?: number | null;
+  forward_pe?: number | null;
+  revenue_growth_pct?: number | null;
+  profit_margin_pct?: number | null;
+  annual_vol_pct?: number | null;
+  composite_points: number;
+}
+
+interface ComparisonCardData {
+  items: ComparisonItemData[];
+  winner_symbol: string;
+  runner_up_symbol?: string;
+  winner_reason: string;
+}
+
+interface InteractiveActionItem {
+  id: string;
+  type: "analyze_ticker" | "open_tab" | "prompt" | "create_alert" | string;
+  ticker?: string;
+  tab?: string;
+  prompt?: string;
+  target_price?: number;
+  direction?: string;
+  label: string;
+  detail?: string;
+}
 
 interface Message {
   role: "user" | "oracle";
   content: string;
+  engine_mode?: string;
+  pre_trade?: PreTradeCardData | null;
+  comparison?: ComparisonCardData | null;
+  actions?: InteractiveActionItem[];
 }
 
 interface BrokerChatProps {
@@ -43,6 +106,7 @@ export default function BrokerChat({
   isOpen: externalIsOpen,
   setIsOpen: externalSetIsOpen,
 }: BrokerChatProps) {
+  const { formatPrice, currencySymbol } = useCurrency();
   const [internalIsOpen, setInternalIsOpen] = useState(false);
   const isOpen = externalIsOpen !== undefined ? externalIsOpen : internalIsOpen;
   const setIsOpen =
@@ -53,6 +117,9 @@ export default function BrokerChat({
   const [loading, setLoading] = useState(false);
   const [mobileSheetMode, setMobileSheetMode] = useState<"peek" | "full">("peek");
   const [fabCompact, setFabCompact] = useState(false);
+  const [createdAlerts, setCreatedAlerts] = useState<Record<string, boolean>>({});
+  const [tradeCheckAmount, setTradeCheckAmount] = useState("2500");
+  const [compareRightTicker, setCompareRightTicker] = useState("MSFT");
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -138,7 +205,14 @@ export default function BrokerChat({
       const data = await response.json();
       setMessages((prev) => [
         ...prev,
-        { role: "oracle", content: data.response ?? "Keine Antwort erhalten." },
+        {
+          role: "oracle",
+          content: data.response ?? "Keine Antwort erhalten.",
+          engine_mode: data.engine_mode,
+          pre_trade: data.pre_trade || null,
+          comparison: data.comparison || null,
+          actions: Array.isArray(data.actions) ? data.actions : [],
+        },
       ]);
     } catch {
       setMessages((prev) => [
@@ -200,7 +274,62 @@ export default function BrokerChat({
     { label: "Learning", value: evaluatedCount || forecastCount, active: Boolean(evaluatedCount || forecastCount) },
   ];
 
+  const focusSymbol = String(primaryTicker || "AMZN").toUpperCase();
+
+  const handleInteractiveAction = async (action: InteractiveActionItem) => {
+    if (action.type === "analyze_ticker" && action.ticker && onAnalyzeTicker) {
+      onAnalyzeTicker(action.ticker.toUpperCase());
+      return;
+    }
+    if (action.type === "open_tab" && action.tab && onOpenTab) {
+      onOpenTab(action.tab);
+      return;
+    }
+    if (action.type === "prompt" && action.prompt) {
+      await submitMessage(action.prompt);
+      return;
+    }
+    if (action.type === "create_alert" && action.ticker && action.target_price) {
+      try {
+        const res = await fetch("/api/alerts", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            symbol: action.ticker.toUpperCase(),
+            direction: action.direction || "above",
+            target_price: Number(action.target_price),
+            cooldown_minutes: 5,
+            enabled: true,
+          }),
+        });
+        if (res.ok) {
+          setCreatedAlerts((prev) => ({ ...prev, [action.id]: true }));
+        }
+      } catch {
+        // ignore transient alert creation error
+      }
+    }
+  };
+
   const deskCommands = [
+    {
+      label: "Trade-Check",
+      detail: `${focusSymbol} Devil's Advocate`,
+      disabled: loading,
+      run: () =>
+        void submitMessage(
+          `Pre-Trade Check für ${focusSymbol}: Prüfe ${tradeCheckAmount || "2500"} ${currencySymbol} Einstieg, DCF-Sicherheitsmarge, Stop-Loss und Depot-Klumpenrisiko.`,
+        ),
+    },
+    {
+      label: "Head-to-Head",
+      detail: `${focusSymbol} vs. ${compareRightTicker || "MSFT"}`,
+      disabled: loading,
+      run: () =>
+        void submitMessage(
+          `Vergleiche ${focusSymbol} vs ${(compareRightTicker || "MSFT").toUpperCase()} im Head-to-Head Battle nach Score, Owner-Earnings-DCF, KGV und Risiko.`,
+        ),
+    },
     {
       label: "Markets",
       detail: "Mover / Explorer",
@@ -666,13 +795,78 @@ export default function BrokerChat({
                 ))}
               </div>
             </div>
+
+            {/* Co-Pilot Quick Tools: Pre-Trade Devil's Advocate & Head-to-Head Battle */}
+            <div className="rounded-[1.2rem] border border-black/8 dark:border-white/10 bg-white/76 dark:bg-white/5 p-3.5 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[10px] font-extrabold uppercase tracking-[0.16em] text-slate-500 dark:text-slate-400">
+                  Co-Pilot Direkt-Tools · {focusSymbol}
+                </span>
+                <span className="rounded-full bg-emerald-500/10 px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-300">
+                  Quant + Live-DCF
+                </span>
+              </div>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <div className="flex items-center gap-1.5 rounded-xl border border-black/8 dark:border-white/10 bg-white/90 dark:bg-black/20 p-1.5">
+                  <input
+                    type="number"
+                    min={100}
+                    step={500}
+                    value={tradeCheckAmount}
+                    onChange={(e) => setTradeCheckAmount(e.target.value)}
+                    aria-label="Geplanter Einsatz für Pre-Trade Check"
+                    className="w-20 rounded-lg border border-black/8 dark:border-white/10 bg-transparent px-2 py-1 text-xs font-bold tabular-nums text-slate-900 dark:text-white focus:outline-none"
+                  />
+                  <span className="text-[10px] font-bold text-slate-400">{currencySymbol}</span>
+                  <button
+                    type="button"
+                    disabled={loading}
+                    onClick={() =>
+                      void submitMessage(
+                        `Pre-Trade Check für ${focusSymbol}: Prüfe ${tradeCheckAmount || "2500"} ${currencySymbol} Einstieg, DCF-Sicherheitsmarge, Stop-Loss und Depot-Klumpenrisiko.`,
+                      )
+                    }
+                    className="ml-auto inline-flex items-center gap-1 rounded-lg bg-[#1d1d1f] dark:bg-white px-2.5 py-1.5 text-[10px] font-extrabold uppercase tracking-wider text-white dark:text-slate-950 transition-opacity hover:opacity-90 disabled:opacity-50"
+                  >
+                    <ShieldAlert size={11} />
+                    Trade-Check
+                  </button>
+                </div>
+                <div className="flex items-center gap-1.5 rounded-xl border border-black/8 dark:border-white/10 bg-white/90 dark:bg-black/20 p-1.5">
+                  <span className="px-1.5 text-[11px] font-extrabold text-slate-700 dark:text-slate-200">{focusSymbol}</span>
+                  <span className="text-[10px] font-bold text-slate-400">vs.</span>
+                  <input
+                    type="text"
+                    value={compareRightTicker}
+                    onChange={(e) => setCompareRightTicker(e.target.value.toUpperCase())}
+                    aria-label="Vergleichs-Ticker für Head-to-Head Battle"
+                    placeholder="MSFT"
+                    className="w-16 rounded-lg border border-black/8 dark:border-white/10 bg-transparent px-2 py-1 text-xs font-bold uppercase text-slate-900 dark:text-white focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    disabled={loading || !compareRightTicker.trim()}
+                    onClick={() =>
+                      void submitMessage(
+                        `Vergleiche ${focusSymbol} vs ${compareRightTicker.trim().toUpperCase()} im Head-to-Head Battle nach Score, Owner-Earnings-DCF, KGV und Risiko.`,
+                      )
+                    }
+                    className="ml-auto inline-flex items-center gap-1 rounded-lg bg-[#1d1d1f] dark:bg-white px-2.5 py-1.5 text-[10px] font-extrabold uppercase tracking-wider text-white dark:text-slate-950 transition-opacity hover:opacity-90 disabled:opacity-50"
+                  >
+                    <Scale size={11} />
+                    Battle
+                  </button>
+                </div>
+              </div>
+            </div>
+
             {messages.map((msg, i) => (
               <div
                 key={i}
                 className={`flex ${msg.role === "user" ? "justify-end" : "justify-start"}`}
               >
                 <div
-                  className={`flex max-w-[85%] gap-3 ${msg.role === "user" ? "flex-row-reverse" : ""}`}
+                  className={`flex max-w-[94%] gap-3 ${msg.role === "user" ? "flex-row-reverse" : "w-full"}`}
                 >
                   <div
                     className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border ${
@@ -687,14 +881,223 @@ export default function BrokerChat({
                       <Bot size={16} />
                     )}
                   </div>
-                  <div
-                    className={`whitespace-pre-line rounded-2xl border p-4 text-sm leading-relaxed ${
-                      msg.role === "user"
-                        ? "border-black/10 bg-black/[0.04] text-slate-900 dark:border-white/10 dark:bg-white/10 dark:text-white"
-                        : "border-black/8 bg-white/80 text-slate-800 dark:border-white/10 dark:bg-white/5 dark:text-slate-200"
-                    }`}
-                  >
-                    {msg.content}
+                  <div className="min-w-0 flex-1 space-y-2.5">
+                    <div
+                      className={`whitespace-pre-line rounded-2xl border p-4 text-sm leading-relaxed ${
+                        msg.role === "user"
+                          ? "border-black/10 bg-black/[0.04] text-slate-900 dark:border-white/10 dark:bg-white/10 dark:text-white"
+                          : "border-black/8 bg-white/85 text-slate-800 dark:border-white/10 dark:bg-white/5 dark:text-slate-200"
+                      }`}
+                    >
+                      {msg.role === "oracle" && msg.engine_mode ? (
+                        <div className="mb-2 flex items-center justify-between gap-2 border-b border-black/6 dark:border-white/10 pb-1.5">
+                          <span className="text-[9px] font-extrabold uppercase tracking-[0.16em] text-slate-400 dark:text-slate-500">
+                            {msg.engine_mode === "hybrid_llm" ? "Hybrid LLM + Live-Quant" : "Deterministische Quant-Engine"}
+                          </span>
+                          <span className="text-[9px] font-bold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
+                            Fakten-Grounding aktiv
+                          </span>
+                        </div>
+                      ) : null}
+                      {msg.content}
+                    </div>
+
+                    {/* Upgrade 3: Head-to-Head Comparison Matrix Card */}
+                    {msg.role === "oracle" && msg.comparison && msg.comparison.items?.length >= 2 ? (
+                      <div className="rounded-2xl border border-black/10 dark:border-white/12 bg-white/95 dark:bg-[#14161b] p-3.5 shadow-sm">
+                        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-black/8 dark:border-white/10 pb-2.5">
+                          <div className="flex items-center gap-1.5">
+                            <Scale size={14} className="text-emerald-600 dark:text-emerald-400" />
+                            <span className="text-[10px] font-extrabold uppercase tracking-[0.16em] text-slate-700 dark:text-slate-200">
+                              Head-to-Head Matrix
+                            </span>
+                          </div>
+                          <span className="rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[10px] font-extrabold text-emerald-700 dark:text-emerald-300">
+                            Punktsieger: {msg.comparison.winner_symbol}
+                          </span>
+                        </div>
+                        <div className="mt-3 grid grid-cols-2 gap-2.5">
+                          {msg.comparison.items.slice(0, 2).map((item) => {
+                            const isWinner = item.symbol === msg.comparison?.winner_symbol;
+                            return (
+                              <div
+                                key={item.symbol}
+                                className={`rounded-xl border p-2.5 ${
+                                  isWinner
+                                    ? "border-emerald-500/35 bg-emerald-500/[0.04] dark:border-emerald-500/40 dark:bg-emerald-500/[0.08]"
+                                    : "border-black/8 bg-black/[0.015] dark:border-white/10 dark:bg-white/[0.03]"
+                                }`}
+                              >
+                                <div className="flex items-center justify-between gap-1">
+                                  <span className="text-xs font-black text-slate-900 dark:text-white">{item.symbol}</span>
+                                  <span className="text-xs font-bold tabular-nums text-slate-700 dark:text-slate-200">
+                                    {item.price != null ? formatPrice(item.price, undefined, "USD") : "n/a"}
+                                  </span>
+                                </div>
+                                <div className="mt-2 space-y-1.5 text-[11px]">
+                                  <div className="flex items-center justify-between">
+                                    <span className="text-slate-500 dark:text-slate-400">Score</span>
+                                    <span className="font-extrabold tabular-nums text-slate-900 dark:text-white">
+                                      {item.score_100} / 100
+                                    </span>
+                                  </div>
+                                  <div className="flex items-center justify-between text-[10px]">
+                                    <span className="text-slate-400">Tech / Fund</span>
+                                    <span className="font-semibold tabular-nums text-slate-600 dark:text-slate-300">
+                                      {item.tech_100}% / {item.fund_100}%
+                                    </span>
+                                  </div>
+                                  <div className="flex items-center justify-between">
+                                    <span className="text-slate-500 dark:text-slate-400">DCF Fair Value</span>
+                                    <span className="font-bold tabular-nums text-slate-800 dark:text-slate-200">
+                                      {item.dcf_fair_value != null ? formatPrice(item.dcf_fair_value, undefined, "USD") : "n/a"}
+                                    </span>
+                                  </div>
+                                  <div className="flex items-center justify-between">
+                                    <span className="text-slate-500 dark:text-slate-400">DCF Potenzial</span>
+                                    <span
+                                      className={`font-extrabold tabular-nums ${
+                                        (item.dcf_upside_pct ?? 0) >= 0
+                                          ? "text-emerald-700 dark:text-emerald-400"
+                                          : "text-red-600 dark:text-red-400"
+                                      }`}
+                                    >
+                                      {item.dcf_upside_pct != null
+                                        ? `${item.dcf_upside_pct >= 0 ? "+" : ""}${item.dcf_upside_pct.toFixed(1)}%`
+                                        : "n/a"}
+                                    </span>
+                                  </div>
+                                  <div className="flex items-center justify-between">
+                                    <span className="text-slate-500 dark:text-slate-400">KGV / Vola</span>
+                                    <span className="font-semibold tabular-nums text-slate-700 dark:text-slate-300">
+                                      {item.pe_ratio != null ? `${item.pe_ratio.toFixed(1)}x` : "n/a"} ·{" "}
+                                      {item.annual_vol_pct != null ? `${item.annual_vol_pct.toFixed(0)}%` : "n/a"}
+                                    </span>
+                                  </div>
+                                </div>
+                                {onAnalyzeTicker ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => onAnalyzeTicker(item.symbol)}
+                                    className="mt-2.5 flex w-full items-center justify-center gap-1 rounded-lg border border-black/10 dark:border-white/15 bg-white dark:bg-white/10 py-1.5 text-[10px] font-extrabold uppercase tracking-wider text-slate-800 dark:text-white hover:bg-black/5 dark:hover:bg-white/20"
+                                  >
+                                    <span>{item.symbol} öffnen</span>
+                                    <ArrowUpRight size={11} />
+                                  </button>
+                                ) : null}
+                              </div>
+                            );
+                          })}
+                        </div>
+                        <p className="mt-2.5 text-[11px] font-medium leading-4 text-slate-600 dark:text-slate-300">
+                          {msg.comparison.winner_reason}
+                        </p>
+                      </div>
+                    ) : null}
+
+                    {/* Upgrade 2: Pre-Trade Devil's Advocate & Position Sizing Card */}
+                    {msg.role === "oracle" && msg.pre_trade ? (
+                      <div className="rounded-2xl border border-black/10 dark:border-white/12 bg-white/95 dark:bg-[#14161b] p-3.5 shadow-sm">
+                        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-black/8 dark:border-white/10 pb-2">
+                          <div className="flex items-center gap-1.5">
+                            <ShieldAlert size={14} className="text-amber-600 dark:text-amber-400" />
+                            <span className="text-[10px] font-extrabold uppercase tracking-[0.15em] text-slate-700 dark:text-slate-200">
+                              Pre-Trade Devil&apos;s Advocate · {msg.pre_trade.symbol}
+                            </span>
+                          </div>
+                          <span className="rounded-full border border-black/10 dark:border-white/15 bg-black/[0.03] dark:bg-white/10 px-2 py-0.5 text-[9px] font-extrabold uppercase tracking-wider text-slate-700 dark:text-slate-200">
+                            {msg.pre_trade.status_badge}
+                          </span>
+                        </div>
+                        <div className="mt-2.5 grid grid-cols-3 gap-2 text-center">
+                          <div className="rounded-xl border border-black/6 dark:border-white/10 bg-black/[0.02] dark:bg-white/[0.03] p-2">
+                            <div className="text-[9px] font-bold uppercase text-slate-400">Spot / DCF</div>
+                            <div className="mt-0.5 text-xs font-black tabular-nums text-slate-900 dark:text-white">
+                              {formatPrice(msg.pre_trade.spot_price, undefined, "USD")}
+                            </div>
+                            <div className="text-[10px] font-semibold tabular-nums text-slate-500 dark:text-slate-400">
+                              DCF: {msg.pre_trade.dcf_fair_value != null ? formatPrice(msg.pre_trade.dcf_fair_value, undefined, "USD") : "n/a"}
+                            </div>
+                          </div>
+                          <div className="rounded-xl border border-red-500/20 bg-red-500/[0.04] p-2">
+                            <div className="text-[9px] font-bold uppercase text-red-600 dark:text-red-400">ATR Stop-Loss</div>
+                            <div className="mt-0.5 text-xs font-black tabular-nums text-red-700 dark:text-red-300">
+                              {formatPrice(msg.pre_trade.stop_loss_price, undefined, "USD")}
+                            </div>
+                            <div className="text-[10px] font-semibold tabular-nums text-red-600/80 dark:text-red-400/80">
+                              -{msg.pre_trade.stop_distance_pct.toFixed(1)}% · Risiko {formatPrice(msg.pre_trade.risk_at_stop, undefined, "USD")}
+                            </div>
+                          </div>
+                          <div className="rounded-xl border border-emerald-500/20 bg-emerald-500/[0.04] p-2">
+                            <div className="text-[9px] font-bold uppercase text-emerald-700 dark:text-emerald-400">Ziel 1 / Ziel 2</div>
+                            <div className="mt-0.5 text-xs font-black tabular-nums text-emerald-700 dark:text-emerald-300">
+                              {formatPrice(msg.pre_trade.target_1_price, undefined, "USD")}
+                            </div>
+                            <div className="text-[10px] font-semibold tabular-nums text-emerald-600/80 dark:text-emerald-400/80">
+                              2.5R: {formatPrice(msg.pre_trade.target_2_price, undefined, "USD")}
+                            </div>
+                          </div>
+                        </div>
+                        <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-black/6 dark:border-white/10 bg-black/[0.02] dark:bg-white/[0.03] px-3 py-1.5 text-[11px]">
+                          <span className="text-slate-500 dark:text-slate-400">
+                            1%-Depot-Risiko-Positionsgröße:
+                          </span>
+                          <span className="font-extrabold tabular-nums text-slate-900 dark:text-white">
+                            {formatPrice(msg.pre_trade.one_pct_risk_position, undefined, "USD")} · Depot-Anteil danach {msg.pre_trade.new_weight_pct.toFixed(1)}%
+                          </span>
+                        </div>
+                        <div className="mt-2 space-y-1">
+                          {msg.pre_trade.devil_checks.map((chk, cIdx) => (
+                            <div
+                              key={cIdx}
+                              className={`flex items-start gap-2 rounded-lg px-2.5 py-1.5 text-[11px] leading-4 ${
+                                chk.tone === "warn"
+                                  ? "bg-amber-500/10 text-amber-900 dark:text-amber-200"
+                                  : chk.tone === "good"
+                                    ? "bg-emerald-500/10 text-emerald-900 dark:text-emerald-200"
+                                    : "bg-black/[0.03] dark:bg-white/[0.04] text-slate-700 dark:text-slate-300"
+                              }`}
+                            >
+                              <span className="font-extrabold uppercase tracking-wider shrink-0">{chk.label}:</span>
+                              <span>{chk.text}</span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    ) : null}
+
+                    {/* Upgrade 1: Interactive Click-to-Execute Action Cards */}
+                    {msg.role === "oracle" && msg.actions && msg.actions.length > 0 ? (
+                      <div className="flex flex-wrap gap-1.5 pt-0.5">
+                        {msg.actions.map((act) => {
+                          const isAlertCreated = createdAlerts[act.id];
+                          return (
+                            <button
+                              key={act.id}
+                              type="button"
+                              disabled={loading || isAlertCreated}
+                              onClick={() => void handleInteractiveAction(act)}
+                              className={`group inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-left text-[11px] font-bold transition-all ${
+                                isAlertCreated
+                                  ? "border-emerald-500/30 bg-emerald-500/15 text-emerald-800 dark:text-emerald-300"
+                                  : "border-black/10 dark:border-white/12 bg-white/90 dark:bg-white/10 text-slate-800 dark:text-slate-100 hover:border-black/25 dark:hover:border-white/25 hover:bg-black/[0.04] dark:hover:bg-white/15"
+                              }`}
+                            >
+                              {act.type === "create_alert" ? (
+                                isAlertCreated ? (
+                                  <CheckCircle2 size={12} className="text-emerald-600 dark:text-emerald-400" />
+                                ) : (
+                                  <Bell size={12} className="text-amber-600 dark:text-amber-400" />
+                                )
+                              ) : (
+                                <ArrowUpRight size={12} className="text-slate-400 group-hover:text-slate-800 dark:group-hover:text-white" />
+                              )}
+                              <span>{isAlertCreated ? "Kursalarm aktiviert" : act.label}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    ) : null}
                   </div>
                 </div>
               </div>

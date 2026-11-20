@@ -3898,6 +3898,10 @@ async def get_history(ticker: str, period: str = "1mo", interval: str = "1d") ->
     attempts: List[tuple[str, str]] = [
         (period, interval),
     ]
+    if period == "1y" and interval == "1d":
+        attempts.append(("1y", "1wk"))
+    elif period == "5y" and interval == "1wk":
+        attempts.append(("5y", "1mo"))
     seen_attempts = set()
     last_error: Optional[Exception] = None
 
@@ -5169,7 +5173,7 @@ async def get_search_suggestions(q: str = None):
 
 @app.post("/api/oracle/chat")
 async def oracle_chat(req: OracleRequest):
-    """Deterministic Broker desk response with market and portfolio context."""
+    """Hybrid Quant & LLM Broker Desk response with interactive action cards, Pre-Trade Devil's Advocate, and Head-to-Head comparison."""
     message = (req.message or "").strip()
     msg = message.lower()
     ticker_raw = (req.context_ticker or "").strip()
@@ -5185,6 +5189,89 @@ async def oracle_chat(req: OracleRequest):
             if str(item).strip()
         ][:3]
 
+    # Extract explicit tickers or company names mentioned in the chat message
+    name_to_ticker = {
+        "amazon": "AMZN",
+        "microsoft": "MSFT",
+        "nvidia": "NVDA",
+        "apple": "AAPL",
+        "alphabet": "GOOGL",
+        "google": "GOOGL",
+        "meta": "META",
+        "tesla": "TSLA",
+        "broadcom": "AVGO",
+        "palantir": "PLTR",
+        "netflix": "NFLX",
+        "amd": "AMD",
+        "intel": "INTC",
+        "sap": "SAP.DE",
+        "siemens": "SIE.DE",
+        "allianz": "ALV.DE",
+        "rheinmetall": "RHM.DE",
+        "bitcoin": "BTC-USD",
+    }
+    stop_upper_tokens = {
+        "UND", "ODER", "DER", "DIE", "DAS", "MIT", "VON", "FUER", "FÜR", "AUF",
+        "IST", "WAS", "WIE", "WARUM", "WER", "WO", "WANN", "ICH", "MIR", "MEIN",
+        "EUR", "USD", "ETF", "DCF", "KGV", "RSI", "SMA", "ATR", "FCF", "ROIC",
+        "CHECK", "TRADE", "RISK", "DESK", "TOP", "NEW", "NOW", "NEXT", "HOLD",
+        "BUY", "SELL", "LONG", "SHORT", "VS", "BATTLE", "STOP", "LOSS", "MAX",
+    }
+    extracted_msg_tickers: List[str] = []
+    for word_key, mapped_sym in name_to_ticker.items():
+        if re.search(rf"\b{re.escape(word_key)}\b", msg) and mapped_sym not in extracted_msg_tickers:
+            extracted_msg_tickers.append(mapped_sym)
+    for raw_tok in re.findall(r"\b[A-Z]{2,5}(?:\.[A-Z]{1,3})?\b", message):
+        sym_candidate = raw_tok.strip().upper()
+        if sym_candidate not in stop_upper_tokens and sym_candidate not in extracted_msg_tickers:
+            extracted_msg_tickers.append(sym_candidate)
+
+    for sym_candidate in extracted_msg_tickers:
+        if sym_candidate not in tickers:
+            tickers.append(sym_candidate)
+    tickers = tickers[:3]
+
+    wants_comparison = any(
+        token in msg
+        for token in ["vergleich", "vergleiche", "vs", "vs.", "gegen", "battle", "head-to-head", "head to head", "besser als"]
+    ) or len(extracted_msg_tickers) >= 2
+
+    wants_pre_trade = any(
+        token in msg
+        for token in [
+            "trade-check", "trade check", "pre-trade", "pre trade", "kauf-check",
+            "devil", "positionsgroesse", "positionsgröße", "investieren",
+            "einstieg", "kaufen fuer", "kaufen für", "risiko-check", "risikocheck",
+        ]
+    ) or bool(re.search(r"\b\d{3,6}(?:[.,]\d{1,2})?\s*(?:€|eur|usd|\$|euro|dollar)\b", msg))
+
+    peer_map = {
+        "AMZN": "MSFT",
+        "MSFT": "AMZN",
+        "NVDA": "AMD",
+        "AMD": "NVDA",
+        "AAPL": "MSFT",
+        "GOOGL": "META",
+        "META": "GOOGL",
+        "TSLA": "NVDA",
+        "SAP.DE": "MSFT",
+        "AVGO": "NVDA",
+        "PLTR": "NVDA",
+    }
+    if wants_comparison and len(tickers) == 1:
+        peer_sym = peer_map.get(tickers[0], "MSFT" if tickers[0] != "MSFT" else "AMZN")
+        if peer_sym not in tickers:
+            tickers.append(peer_sym)
+
+    def _to_score_100(centered_val: Any) -> int:
+        try:
+            num = float(centered_val or 0.0)
+            if not math.isfinite(num):
+                return 50
+            return max(0, min(100, int(round(50.0 + num))))
+        except Exception:
+            return 50
+
     ticker_context: List[Dict[str, Any]] = []
     for symbol in tickers:
         try:
@@ -5192,15 +5279,44 @@ async def oracle_chat(req: OracleRequest):
             data = fetcher.get_all_data()
             analyzer = StockAnalyzer(data)
             recommendation = analyzer.generate_recommendation()
-            price_data = data.get("price_data", {})
+            price_data = data.get("price_data", {}) or {}
+            vol_data = data.get("volatility", {}) or {}
+            analyses_map = recommendation.get("analyses", {}) or {}
+
+            def _extract_sub_score(key: str) -> float:
+                obj = analyses_map.get(key)
+                if obj is None:
+                    return 0.0
+                if isinstance(obj, dict):
+                    return float(obj.get("score") or 0.0)
+                return float(getattr(obj, "score", 0.0) or 0.0)
+
+            tech_raw = (_extract_sub_score("price") + _extract_sub_score("volatility")) / 2.0
+            fund_count = 2.0 if "earnings" in analyses_map else 1.0
+            fund_raw = (_extract_sub_score("fundamentals") + _extract_sub_score("earnings")) / fund_count
+            total_raw = float(recommendation.get("total_score", 0.0) or 0.0)
+
+            dcf_data = None
+            try:
+                if (data.get("fundamentals", {}) or {}).get("quote_type") != "ETF":
+                    dcf_data = analyzer.calculate_dcf()
+            except Exception:
+                dcf_data = None
+
             ticker_context.append(
                 {
                     "symbol": symbol,
+                    "company_name": data.get("company_name") or symbol,
                     "price": price_data.get("current_price"),
                     "change_1w": price_data.get("change_1w"),
-                    "score": float(recommendation.get("total_score", 0)),
+                    "score": total_raw,
+                    "score_100": _to_score_100(total_raw),
+                    "tech_100": _to_score_100(tech_raw),
+                    "fund_100": _to_score_100(fund_raw),
                     "verdict": analyzer.get_one_sentence_verdict(),
                     "fundamentals": data.get("fundamentals", {}) or {},
+                    "volatility": vol_data,
+                    "dcf": dcf_data if isinstance(dcf_data, dict) and dcf_data.get("valid") else None,
                     "analyst_data": data.get("analyst_data", {}) or {},
                     "earnings_history": data.get("earnings_history", []) or [],
                     "guidance_signal": data.get("guidance_signal", {}) or {},
@@ -5965,22 +6081,399 @@ async def oracle_chat(req: OracleRequest):
     if learning_summary.get("forecasts"):
         app_actions.append("Learning Board: letzte Treffer/Misses ansehen, bevor ein Signal hoeher gewichtet wird.")
 
-    response = (
+    # -------------------------------------------------------------------------
+    # Upgrade 1, 2, 3 & 4: Pre-Trade Devil's Advocate, Head-to-Head Comparison,
+    # Interactive Click-to-Execute Actions & Hybrid LLM / Quant Engine
+    # -------------------------------------------------------------------------
+    pre_trade_card: Optional[Dict[str, Any]] = None
+    if primary and price and _safe_float(price):
+        spot_val = float(price)
+        # Parse optional investment amount from message (e.g. "2.500 €", "5000")
+        planned_amount = 2500.0
+        amt_match = re.search(
+            r"\b(\d{1,3}(?:[.,]\d{3})+|\d{3,6})(?:[.,](\d{1,2}))?\s*(?:€|eur|usd|\$|euro|dollar)?\b",
+            msg,
+        )
+        if amt_match:
+            raw_num = amt_match.group(1).replace(".", "").replace(",", "")
+            try:
+                parsed_amt = float(raw_num)
+                if 100 <= parsed_amt <= 1_000_000:
+                    planned_amount = parsed_amt
+            except Exception:
+                pass
+        elif total_value > 0:
+            planned_amount = round(max(1000.0, min(15000.0, total_value * 0.05)), -2)
+
+        vol_info = primary.get("volatility") if isinstance(primary.get("volatility"), dict) else {}
+        daily_vol_pct = _safe_float(vol_info.get("volatility_daily")) or 1.8
+        annual_vol_pct = _safe_float(vol_info.get("volatility_annual")) or (daily_vol_pct * math.sqrt(252))
+        stop_distance_pct = max(3.0, min(10.0, round(daily_vol_pct * 2.4, 2)))
+        stop_loss_price = round(spot_val * (1.0 - stop_distance_pct / 100.0), 2)
+        target_1_price = round(spot_val * (1.0 + (stop_distance_pct * 1.5) / 100.0), 2)
+        target_2_price = round(spot_val * (1.0 + (stop_distance_pct * 2.5) / 100.0), 2)
+
+        primary_dcf = primary.get("dcf") if isinstance(primary.get("dcf"), dict) else None
+        dcf_fair = _safe_float(primary_dcf.get("intrinsic_value")) if primary_dcf else None
+        dcf_upside = _safe_float(primary_dcf.get("upside_pct")) if primary_dcf else None
+        dcf_buy_under = _safe_float(primary_dcf.get("buy_under_price")) if primary_dcf else None
+        dcf_method = (primary_dcf.get("assumptions") or {}).get("fcf_method") if primary_dcf else None
+
+        shares_count = round(planned_amount / spot_val, 2) if spot_val > 0 else 0.0
+        risk_at_stop = round(planned_amount * (stop_distance_pct / 100.0), 2)
+        reference_capital = total_value if total_value > 0 else 25000.0
+        one_pct_risk_budget = round(reference_capital * 0.01, 2)
+        one_pct_optimal_position = round(one_pct_risk_budget / (stop_distance_pct / 100.0), 0)
+
+        existing_pos_val = 0.0
+        for h_item in portfolio_holdings:
+            if isinstance(h_item, dict) and str(h_item.get("ticker") or "").upper() == symbol:
+                existing_pos_val += float(h_item.get("position_value") or 0.0)
+        new_total_portfolio = (total_value + planned_amount) if total_value > 0 else (reference_capital + planned_amount)
+        new_weight_pct = round(((existing_pos_val + planned_amount) / new_total_portfolio) * 100.0, 1) if new_total_portfolio > 0 else 0.0
+
+        devil_checks: List[Dict[str, str]] = []
+        if dcf_fair is not None:
+            if spot_val <= (dcf_buy_under or dcf_fair * 0.85):
+                devil_checks.append({
+                    "label": "DCF-Bewertung",
+                    "tone": "good",
+                    "text": f"Kurs ({spot_val:.2f}) liegt unter DCF-Kauflimit ({(dcf_buy_under or dcf_fair):.2f}) · {dcf_upside:+.1f}% Puffer.",
+                })
+            elif spot_val <= dcf_fair * 1.05:
+                devil_checks.append({
+                    "label": "DCF-Bewertung",
+                    "tone": "neutral",
+                    "text": f"Nahe am DCF Fair Value ({dcf_fair:.2f}, {dcf_upside:+.1f}%). Einstieg in Tranchen bevorzugen.",
+                })
+            else:
+                devil_checks.append({
+                    "label": "DCF-Bewertung",
+                    "tone": "warn",
+                    "text": f"Kurs ({spot_val:.2f}) liegt {abs(dcf_upside or 0):.1f}% über DCF Fair Value ({dcf_fair:.2f}). Keine Sicherheitsmarge.",
+                })
+        else:
+            devil_checks.append({
+                "label": "Bewertung",
+                "tone": "neutral",
+                "text": f"KGV {pe_ratio:.1f}" if pe_ratio else "Kein DCF-Modell verfügbar (ETF oder fehlender Cashflow).",
+            })
+
+        if new_weight_pct > 15.0:
+            devil_checks.append({
+                "label": "Klumpenrisiko",
+                "tone": "warn",
+                "text": f"Position würde {new_weight_pct:.1f}% des Depots ausmachen (über 15% Richtwert).",
+            })
+        else:
+            devil_checks.append({
+                "label": "Depot-Gewicht",
+                "tone": "good",
+                "text": f"Neues Depot-Gewicht bei {new_weight_pct:.1f}% (innerhalb des 15%-Risikorahmens).",
+            })
+
+        upcoming_earning_hit = next(
+            (
+                item for item in current_earnings_calendar
+                if isinstance(item, dict) and str(item.get("symbol") or item.get("ticker") or "").upper() == symbol
+            ),
+            None,
+        )
+        if upcoming_earning_hit:
+            devil_checks.append({
+                "label": "Event-Risiko",
+                "tone": "warn",
+                "text": f"Quartalszahlen stehen bevor ({upcoming_earning_hit.get('date') or 'in Kürze'}) – Gap-Risiko beachten.",
+            })
+        else:
+            devil_checks.append({
+                "label": "Volatilität & Stop",
+                "tone": "neutral",
+                "text": f"Jahres-Vola {annual_vol_pct:.1f}% · Technischer Stop bei {stop_loss_price:.2f} (-{stop_distance_pct:.1f}%).",
+            })
+
+        warn_count = sum(1 for c in devil_checks if c["tone"] == "warn")
+        status_badge = (
+            "Vorsicht · Tranchen-Einstieg" if warn_count >= 2
+            else "Prüfen · Stop-Disziplin" if warn_count == 1
+            else "Setup im Risikorahmen"
+        )
+
+        pre_trade_card = {
+            "symbol": symbol,
+            "spot_price": round(spot_val, 2),
+            "planned_amount": round(planned_amount, 2),
+            "shares_count": shares_count,
+            "stop_loss_price": stop_loss_price,
+            "stop_distance_pct": stop_distance_pct,
+            "target_1_price": target_1_price,
+            "target_2_price": target_2_price,
+            "risk_at_stop": risk_at_stop,
+            "one_pct_risk_position": one_pct_optimal_position,
+            "new_weight_pct": new_weight_pct,
+            "dcf_fair_value": round(dcf_fair, 2) if dcf_fair is not None else None,
+            "dcf_upside_pct": round(dcf_upside, 1) if dcf_upside is not None else None,
+            "fcf_method": dcf_method,
+            "annual_vol_pct": round(annual_vol_pct, 1),
+            "status_badge": status_badge,
+            "devil_checks": devil_checks,
+            "expanded_by_default": bool(wants_pre_trade),
+        }
+
+    comparison_card: Optional[Dict[str, Any]] = None
+    if len(ticker_context) >= 2:
+        comp_items: List[Dict[str, Any]] = []
+        for t_item in ticker_context[:3]:
+            t_fund = t_item.get("fundamentals") or {}
+            t_dcf = t_item.get("dcf") or {}
+            t_vol = t_item.get("volatility") or {}
+            t_pe = _pick_number(t_fund, "pe_ratio", "trailingPE", "trailing_pe")
+            t_fwd_pe = _pick_number(t_fund, "forward_pe", "forwardPE")
+            t_rev_g = _pick_number(t_fund, "revenue_growth", "revenueGrowth")
+            t_margin = _pick_number(t_fund, "profit_margin", "profitMargins")
+            t_dcf_fair = _safe_float(t_dcf.get("intrinsic_value")) if isinstance(t_dcf, dict) else None
+            t_dcf_up = _safe_float(t_dcf.get("upside_pct")) if isinstance(t_dcf, dict) else None
+            t_ann_vol = _safe_float(t_vol.get("volatility_annual")) if isinstance(t_vol, dict) else None
+
+            # Composite battle score combining Analyse-Score (0-100), DCF Upside, and Fundamental Score
+            composite_pts = float(t_item.get("score_100") or 50)
+            if t_dcf_up is not None:
+                composite_pts += max(-15.0, min(15.0, t_dcf_up * 0.25))
+            if t_ann_vol is not None and t_ann_vol > 45:
+                composite_pts -= 4.0
+
+            comp_items.append({
+                "symbol": t_item["symbol"],
+                "company_name": t_item.get("company_name") or t_item["symbol"],
+                "price": round(float(t_item["price"]), 2) if _safe_float(t_item.get("price")) else None,
+                "change_1w": round(float(t_item.get("change_1w") or 0.0), 2),
+                "score_100": int(t_item.get("score_100") or 50),
+                "tech_100": int(t_item.get("tech_100") or 50),
+                "fund_100": int(t_item.get("fund_100") or 50),
+                "dcf_fair_value": round(t_dcf_fair, 2) if t_dcf_fair is not None else None,
+                "dcf_upside_pct": round(t_dcf_up, 1) if t_dcf_up is not None else None,
+                "pe_ratio": round(t_pe, 1) if t_pe is not None else None,
+                "forward_pe": round(t_fwd_pe, 1) if t_fwd_pe is not None else None,
+                "revenue_growth_pct": round(t_rev_g * 100 if abs(t_rev_g) <= 1 else t_rev_g, 1) if t_rev_g is not None else None,
+                "profit_margin_pct": round(t_margin * 100 if abs(t_margin) <= 1 else t_margin, 1) if t_margin is not None else None,
+                "annual_vol_pct": round(t_ann_vol, 1) if t_ann_vol is not None else None,
+                "composite_points": round(composite_pts, 1),
+            })
+
+        winner = max(comp_items, key=lambda x: x["composite_points"])
+        runner_up = min(comp_items, key=lambda x: x["composite_points"])
+        winner_reasons = [f"Analyse-Score {winner['score_100']}/100 (Fundament {winner['fund_100']}%, Technisch {winner['tech_100']}%)"]
+        if winner.get("dcf_upside_pct") is not None:
+            winner_reasons.append(f"DCF-Potenzial {winner['dcf_upside_pct']:+.1f}% (Fair Value {winner['dcf_fair_value']:.2f})")
+        if winner.get("pe_ratio") is not None:
+            winner_reasons.append(f"KGV {winner['pe_ratio']:.1f}")
+
+        comparison_card = {
+            "items": comp_items,
+            "winner_symbol": winner["symbol"],
+            "runner_up_symbol": runner_up["symbol"],
+            "winner_reason": f"{winner['symbol']} führt im direkten Qualitäts- & Bewertungsvergleich: " + " · ".join(winner_reasons) + ".",
+        }
+
+    # Build Interactive Click-to-Execute Actions (Upgrade 1)
+    interactive_actions: List[Dict[str, Any]] = []
+    if primary:
+        peer_for_btn = peer_map.get(symbol, "MSFT" if symbol != "MSFT" else "AMZN")
+        interactive_actions.append({
+            "id": f"analyze_{symbol}",
+            "type": "analyze_ticker",
+            "ticker": symbol,
+            "label": f"{symbol} Vollanalyse",
+            "detail": f"Score {primary.get('score_100', 50)}/100 · Chart & DCF",
+        })
+        interactive_actions.append({
+            "id": f"pre_trade_{symbol}",
+            "type": "prompt",
+            "prompt": f"Pre-Trade Check für {symbol}: Prüfe 2.500 € Einstieg, DCF Fair Value, Stop-Loss und Depot-Klumpenrisiko.",
+            "label": f"Trade-Check: 2.500 € {symbol}",
+            "detail": "Devil's Advocate & 1% Risiko",
+        })
+        interactive_actions.append({
+            "id": f"compare_{symbol}_{peer_for_btn}",
+            "type": "prompt",
+            "prompt": f"Vergleiche {symbol} vs {peer_for_btn} im Head-to-Head Battle nach Score, DCF, KGV und Risiko.",
+            "label": f"{symbol} vs. {peer_for_btn}",
+            "detail": "Head-to-Head Vergleich",
+        })
+        if price and _safe_float(price):
+            alert_lvl = round(float(price) * 1.01, 2)
+            interactive_actions.append({
+                "id": f"alert_{symbol}",
+                "type": "create_alert",
+                "ticker": symbol,
+                "target_price": alert_lvl,
+                "direction": "above",
+                "label": f"Alarm {symbol} > {alert_lvl:.2f}",
+                "detail": "1-Klick Breakout-Trigger",
+            })
+    else:
+        interactive_actions.append({
+            "id": "compare_amzn_msft",
+            "type": "prompt",
+            "prompt": "Vergleiche AMZN vs MSFT im Head-to-Head Battle nach Score, Owner-Earnings-DCF, KGV und Risiko.",
+            "label": "AMZN vs. MSFT Battle",
+            "detail": "Head-to-Head Matrix",
+        })
+        interactive_actions.append({
+            "id": "pre_trade_nvda",
+            "type": "prompt",
+            "prompt": "Pre-Trade Check für NVDA: Prüfe 2.500 € Einstieg, DCF-Sicherheitsmarge, Stop-Loss und Depot-Klumpenrisiko.",
+            "label": "Trade-Check: 2.500 € NVDA",
+            "detail": "Devil's Advocate & 1% Risiko",
+        })
+        if active_tab != "portfolio":
+            interactive_actions.append({
+                "id": "open_portfolio",
+                "type": "open_tab",
+                "tab": "portfolio",
+                "label": "Portfolio-Risiko öffnen",
+                "detail": "Klumpen & Stresstest",
+            })
+        if active_tab != "discovery":
+            interactive_actions.append({
+                "id": "open_markets",
+                "type": "open_tab",
+                "tab": "discovery",
+                "label": "Markets & 3D-Globus",
+                "detail": "Top Movers & Makro",
+            })
+
+    # Assemble deterministic text response
+    extra_sections = ""
+    if comparison_card:
+        comp_lines = []
+        for item in comparison_card["items"]:
+            upside_str = f"{item['dcf_upside_pct']:+.1f}%" if item.get("dcf_upside_pct") is not None else "n/a"
+            fair_str = f"{item['dcf_fair_value']}" if item.get("dcf_fair_value") is not None else "n/a"
+            pe_str = f"{item['pe_ratio']}" if item.get("pe_ratio") is not None else "n/a"
+            comp_lines.append(
+                f"- {item['symbol']}: Score {item['score_100']}/100 (Tech {item['tech_100']}% / Fund {item['fund_100']}%) | "
+                f"DCF {fair_str} ({upside_str}) | KGV {pe_str}"
+            )
+        extra_sections += (
+            f"Head-to-Head Vergleich ({' vs. '.join(i['symbol'] for i in comparison_card['items'])}):\n"
+            + "\n".join(comp_lines)
+            + f"\nPunktsieger: {comparison_card['winner_reason']}\n"
+        )
+    if pre_trade_card and wants_pre_trade:
+        pt = pre_trade_card
+        extra_sections += (
+            f"Pre-Trade Devil's Advocate ({pt['symbol']} · {pt['planned_amount']:,.0f} EUR/USD):\n"
+            f"- Einstieg: Spot {pt['spot_price']:.2f} ({pt['shares_count']:.2f} Aktien) | Status: {pt['status_badge']}\n"
+            f"- Risikorahmen: Technischer Stop {pt['stop_loss_price']:.2f} (-{pt['stop_distance_pct']:.1f}%) | "
+            f"Risiko am Stop: {pt['risk_at_stop']:,.2f} | 1%-Depot-Risiko-Größe: {pt['one_pct_risk_position']:,.0f}\n"
+            f"- Ziele: Teilgewinn 1 (1.5R) bei {pt['target_1_price']:.2f} | Ziel 2 (2.5R) bei {pt['target_2_price']:.2f}\n"
+            + "\n".join([f"- {c['label']}: {c['text']}" for c in pt["devil_checks"]])
+            + "\n"
+        )
+
+    deterministic_response = (
         f"These: {thesis}\n"
         f"Erklaerung: {' '.join(explain_lines)}\n"
-        f"Risiko: {' | '.join(risk_line_parts)}\n"
+        + extra_sections
+        + f"Risiko: {' | '.join(risk_line_parts)}\n"
         f"Trigger: {trigger_line}\n"
         f"Invalidierung: {invalidation_line}\n"
         + (("Dossier:\n" + "\n".join([f"- {line}" for line in dossier_lines]) + "\n") if dossier_lines else "")
-        +
-        "Beobachtbare Levels:\n"
+        + "Beobachtbare Levels:\n"
         + "\n".join([f"- {line}" for line in levels])
         + "\nNaechste Schritte:\n"
         + "\n".join([f"- {line}" for line in next_steps])
         + "\nApp-Aktionen:\n"
         + "\n".join([f"- {line}" for line in app_actions])
     )
-    return {"response": response}
+
+    # Upgrade 4: Optional Live LLM Synthesis (Gemini / OpenAI) with strict fact-grounding
+    engine_mode = "deterministic_quant"
+    final_response = deterministic_response
+    gemini_key = (os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY") or "").strip()
+    openai_key = (os.getenv("OPENAI_API_KEY") or "").strip()
+
+    if gemini_key or openai_key:
+        grounding_facts = {
+            "user_question": message,
+            "active_tab": req.active_tab,
+            "macro_regime": macro_regime,
+            "portfolio_holdings_count": holdings_count,
+            "portfolio_total_value": total_value,
+            "portfolio_return_pct": gain_loss_pct,
+            "pre_trade_check": pre_trade_card,
+            "head_to_head_comparison": comparison_card,
+            "deterministic_baseline": deterministic_response,
+        }
+        system_instruction = (
+            "Du bist der institutionelle 'Broker Freund KI Desk' (Stil: Scalable Capital / Trade Republic Quant Desk). "
+            "Antworte auf Deutsch, präzise, ohne Emojis und streng faktenbasiert anhand der übergebenen JSON-Live-Daten. "
+            "Erfinde niemals Kurse oder Kennzahlen. Nutze eine klare Struktur: "
+            "These, Kerndaten/Bewertung (inkl. Owner-Earnings-DCF), Risiko/Stop-Loss, Trigger und Nächster Schritt."
+        )
+        try:
+            def _call_llm_sync() -> Optional[str]:
+                if gemini_key:
+                    url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key={gemini_key}"
+                    resp = requests.post(
+                        url,
+                        json={
+                            "systemInstruction": {"parts": [{"text": system_instruction}]},
+                            "contents": [
+                                {
+                                    "role": "user",
+                                    "parts": [{"text": f"Frage: {message}\n\nFakten-Dossier (JSON):\n{json.dumps(grounding_facts, ensure_ascii=False)}"}],
+                                }
+                            ],
+                            "generationConfig": {"temperature": 0.2, "maxOutputTokens": 650},
+                        },
+                        timeout=6,
+                    )
+                    if resp.ok:
+                        candidates = (resp.json() or {}).get("candidates") or []
+                        if candidates:
+                            parts = ((candidates[0].get("content") or {}).get("parts") or [])
+                            text_out = "".join(str(p.get("text") or "") for p in parts).strip()
+                            if text_out:
+                                return text_out
+                if openai_key:
+                    resp = requests.post(
+                        "https://api.openai.com/v1/chat/completions",
+                        headers={"Authorization": f"Bearer {openai_key}", "Content-Type": "application/json"},
+                        json={
+                            "model": "gpt-4o-mini",
+                            "temperature": 0.2,
+                            "max_tokens": 650,
+                            "messages": [
+                                {"role": "system", "content": system_instruction},
+                                {"role": "user", "content": f"Frage: {message}\n\nFakten-Dossier (JSON):\n{json.dumps(grounding_facts, ensure_ascii=False)}"},
+                            ],
+                        },
+                        timeout=6,
+                    )
+                    if resp.ok:
+                        choices = (resp.json() or {}).get("choices") or []
+                        if choices:
+                            text_out = str(((choices[0].get("message") or {}).get("content")) or "").strip()
+                            if text_out:
+                                return text_out
+                return None
+
+            llm_text = await asyncio.to_thread(_call_llm_sync)
+            if llm_text:
+                final_response = llm_text
+                engine_mode = "hybrid_llm"
+        except Exception:
+            engine_mode = "deterministic_quant"
+
+    return convert_numpy_types({
+        "response": final_response,
+        "engine_mode": engine_mode,
+        "pre_trade": pre_trade_card,
+        "comparison": comparison_card,
+        "actions": interactive_actions,
+    })
 
 
 @app.get("/api/portfolio/{p_id}/suggestions")

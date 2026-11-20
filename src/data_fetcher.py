@@ -1125,6 +1125,9 @@ class DataFetcher:
                 timestamps = result.get("timestamp") or []
                 quote_data = (((result.get("indicators") or {}).get("quote") or [{}])[0])
                 closes = quote_data.get("close") or []
+                opens = quote_data.get("open") or []
+                highs = quote_data.get("high") or []
+                lows = quote_data.get("low") or []
                 volumes = quote_data.get("volume") or []
                 is_intraday = (
                     current_interval.endswith("h")
@@ -1135,6 +1138,13 @@ class DataFetcher:
                     close_value = closes[idx] if idx < len(closes) else None
                     if close_value is None or not math.isfinite(float(close_value)):
                         continue
+                    close_float = float(close_value)
+                    open_raw = opens[idx] if idx < len(opens) else None
+                    high_raw = highs[idx] if idx < len(highs) else None
+                    low_raw = lows[idx] if idx < len(lows) else None
+                    open_float = float(open_raw) if open_raw is not None and math.isfinite(float(open_raw)) else close_float
+                    high_float = float(high_raw) if high_raw is not None and math.isfinite(float(high_raw)) else max(open_float, close_float)
+                    low_float = float(low_raw) if low_raw is not None and math.isfinite(float(low_raw)) else min(open_float, close_float)
                     ts_value = pd.Timestamp(timestamp, unit="s", tz="UTC")
                     volume_value = volumes[idx] if idx < len(volumes) else 0
                     if volume_value is None or not math.isfinite(float(volume_value)):
@@ -1143,7 +1153,10 @@ class DataFetcher:
                         {
                             "time": ts_value.strftime("%H:%M") if is_intraday else ts_value.strftime("%Y-%m-%d"),
                             "full_date": ts_value.isoformat(),
-                            "price": float(close_value),
+                            "price": close_float,
+                            "open": open_float,
+                            "high": high_float,
+                            "low": low_float,
                             "volume": float(volume_value),
                         }
                     )
@@ -1179,6 +1192,13 @@ class DataFetcher:
                     close_value = row.get("Close")
                     if close_value is None or (isinstance(close_value, float) and np.isnan(close_value)):
                         continue
+                    close_float = float(close_value)
+                    open_raw = row.get("Open")
+                    high_raw = row.get("High")
+                    low_raw = row.get("Low")
+                    open_float = float(open_raw) if open_raw is not None and not (isinstance(open_raw, float) and np.isnan(open_raw)) else close_float
+                    high_float = float(high_raw) if high_raw is not None and not (isinstance(high_raw, float) and np.isnan(high_raw)) else max(open_float, close_float)
+                    low_float = float(low_raw) if low_raw is not None and not (isinstance(low_raw, float) and np.isnan(low_raw)) else min(open_float, close_float)
                     volume_value = row.get("Volume", 0)
                     if volume_value is None or (isinstance(volume_value, float) and np.isnan(volume_value)):
                         volume_value = 0
@@ -1187,7 +1207,10 @@ class DataFetcher:
                         {
                             "time": time_value,
                             "full_date": full_date,
-                            "price": float(close_value),
+                            "price": close_float,
+                            "open": open_float,
+                            "high": high_float,
+                            "low": low_float,
                             "volume": float(volume_value),
                         }
                     )

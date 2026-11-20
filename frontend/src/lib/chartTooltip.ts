@@ -2,6 +2,9 @@ export interface ChartTooltipPoint {
   time: string;
   full_date?: string;
   price: number;
+  open?: number;
+  high?: number;
+  low?: number;
   _volume?: number;
   _rsi?: number | null;
   _macd?: number | null;
@@ -65,7 +68,7 @@ export function formatChartAxisDate(point: ChartTooltipPoint | undefined, period
     ? { hour: "2-digit", minute: "2-digit" }
     : periodId === "5d"
       ? { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }
-      : periodId === "1mo"
+      : periodId === "1mo" || periodId === "3mo" || periodId === "6mo"
         ? { day: "2-digit", month: "2-digit" }
         : { month: "2-digit", year: "2-digit" };
   return new Intl.DateTimeFormat("de-DE", options).format(parsed);

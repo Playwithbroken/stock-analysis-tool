@@ -1,11 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Area,
-  AreaChart,
   Bar,
   BarChart,
   CartesianGrid,
   Cell,
+  ComposedChart,
   Line,
   LineChart,
   ReferenceLine,
@@ -14,7 +14,7 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { Calendar, Clock, TrendingUp } from "lucide-react";
+import { Calendar, Clock, TrendingUp, BarChart2, Activity } from "lucide-react";
 import { useCurrency } from "../context/CurrencyContext";
 import { fetchJsonWithRetry } from "../lib/api";
 import {
@@ -33,6 +33,9 @@ interface HistoryItem {
   time: string;
   full_date?: string;
   price: number;
+  open?: number;
+  high?: number;
+  low?: number;
   volume?: number;
 }
 
@@ -75,8 +78,10 @@ const PERIODS = [
   { id: "1d", label: "1T", title: "1 Tag", interval: "5m" },
   { id: "5d", label: "5T", title: "5 Tage", interval: "15m" },
   { id: "1mo", label: "1M", title: "1 Monat", interval: "1d" },
-  { id: "1y", label: "1J", title: "1 Jahr", interval: "1wk" },
-  { id: "5y", label: "5J", title: "5 Jahre", interval: "1mo" },
+  { id: "3mo", label: "3M", title: "3 Monate", interval: "1d" },
+  { id: "6mo", label: "6M", title: "6 Monate", interval: "1d" },
+  { id: "1y", label: "1J", title: "1 Jahr", interval: "1d" },
+  { id: "5y", label: "5J", title: "5 Jahre", interval: "1wk" },
   { id: "max", label: "MAX", title: "Gesamter Zeitraum", interval: "1mo" },
 ];
 
@@ -224,6 +229,7 @@ export default function PriceChart({ ticker, onStatsUpdate }: PriceChartProps) {
   const [fetchError, setFetchError] = useState(false);
   const [fetchErrorMessage, setFetchErrorMessage] = useState<string>("");
   const [period, setPeriod] = useState(PERIODS[2]);
+  const [chartMode, setChartMode] = useState<"area" | "candles">("area");
   const [inspectedIndex, setInspectedIndex] = useState<number | null>(null);
   const [tooltipSuppressed, setTooltipSuppressed] = useState(false);
   const [touchSelection, setTouchSelection] = useState(() =>
@@ -362,11 +368,17 @@ export default function PriceChart({ ticker, onStatsUpdate }: PriceChartProps) {
               const priceNum = parseChartNumber(item?.price);
               const time = typeof item?.time === "string" ? item.time.trim() : "";
               if (priceNum === null || !time) return [];
+              const openNum = parseChartNumber(item?.open) ?? priceNum;
+              const highNum = parseChartNumber(item?.high) ?? Math.max(openNum, priceNum);
+              const lowNum = parseChartNumber(item?.low) ?? Math.min(openNum, priceNum);
               const volumeNum = parseChartNumber(item?.volume);
               return [{
                 time,
                 full_date: typeof item?.full_date === "string" ? item.full_date : undefined,
                 price: priceNum,
+                open: openNum,
+                high: Math.max(highNum, openNum, priceNum),
+                low: Math.min(lowNum, openNum, priceNum),
                 volume: volumeNum ?? 0,
               }];
             });
@@ -389,8 +401,7 @@ export default function PriceChart({ ticker, onStatsUpdate }: PriceChartProps) {
             const unpacked = unpackHistoryPayload(histData);
             if (
               unpacked.meta?.mode === "snapshot" ||
-              (unpacked.meta?.period && unpacked.meta.period !== period.id) ||
-              (unpacked.meta?.interval && unpacked.meta.interval !== period.interval)
+              (unpacked.meta?.period && unpacked.meta.period !== period.id)
             ) {
               throw new Error("Die Datenquelle liefert keine passende Historie für diesen Zeitraum. Bitte erneut laden.");
             }
@@ -564,15 +575,32 @@ export default function PriceChart({ ticker, onStatsUpdate }: PriceChartProps) {
   const inspectedChangePct = inspectedPoint
     ? calculateChartChangePct(inspectedPoint.price, latestChartPrice)
     : null;
+  const periodBounds = useMemo(() => {
+    if (!chartData.length) return { high: null, low: null, startPrice: null };
+    let high = -Infinity;
+    let low = Infinity;
+    for (const pt of chartData) {
+      const h = typeof pt.high === "number" ? pt.high : pt.price;
+      const l = typeof pt.low === "number" ? pt.low : pt.price;
+      if (h > high) high = h;
+      if (l < low) low = l;
+    }
+    return {
+      high: Number.isFinite(high) ? high : null,
+      low: Number.isFinite(low) ? low : null,
+      startPrice: chartData[0]?.price ?? null,
+    };
+  }, [chartData]);
+
   const yDomain = useMemo(() => {
     if (!chartData || chartData.length === 0) return ["auto", "auto"];
     let min = Infinity;
     let max = -Infinity;
     for (const pt of chartData) {
-      if (typeof pt.price === "number") {
-        if (pt.price < min) min = pt.price;
-        if (pt.price > max) max = pt.price;
-      }
+      const lowVal = typeof pt.low === "number" ? Math.min(pt.low, pt.price) : pt.price;
+      const highVal = typeof pt.high === "number" ? Math.max(pt.high, pt.price) : pt.price;
+      if (typeof lowVal === "number" && lowVal < min) min = lowVal;
+      if (typeof highVal === "number" && highVal > max) max = highVal;
     }
     if (!Number.isFinite(min) || !Number.isFinite(max)) return ["auto", "auto"];
     if (showEdgeLevels && edgeOverlay) {
@@ -594,9 +622,52 @@ export default function PriceChart({ ticker, onStatsUpdate }: PriceChartProps) {
         if (lvl > max) max = lvl;
       }
     }
-    const pad = (max - min) * 0.05 || 1;
+    const pad = (max - min) * 0.06 || 1;
     return [Math.max(0, min - pad), max + pad];
   }, [chartData, showEdgeLevels, edgeOverlay]);
+
+  const renderCandlestick = useCallback(
+    (props: any) => {
+      const { x, width, payload, background } = props;
+      if (!payload || typeof payload.price !== "number") return null;
+      const close = payload.price;
+      const open = typeof payload.open === "number" ? payload.open : close;
+      const high = typeof payload.high === "number" ? Math.max(payload.high, open, close) : Math.max(open, close);
+      const low = typeof payload.low === "number" ? Math.min(payload.low, open, close) : Math.min(open, close);
+      const isBull = close >= open;
+      const color = isBull ? "var(--chart-up, #059669)" : "var(--chart-down, #dc2626)";
+      const dMin = typeof yDomain[0] === "number" ? yDomain[0] : low * 0.98;
+      const dMax = typeof yDomain[1] === "number" ? yDomain[1] : high * 1.02;
+      const span = Math.max(1e-6, dMax - dMin);
+      const bgY = typeof background?.y === "number" ? background.y : 8;
+      const bgH = typeof background?.height === "number" && background.height > 0 ? background.height : 220;
+      const toY = (val: number) => bgY + bgH * (1 - (val - dMin) / span);
+      const yHigh = toY(high);
+      const yLow = toY(low);
+      const yOpen = toY(open);
+      const yClose = toY(close);
+      const bodyTop = Math.min(yOpen, yClose);
+      const bodyHeight = Math.max(2, Math.abs(yClose - yOpen));
+      const candleWidth = Math.max(2.5, Math.min(12, (width || 6) * 0.72));
+      const cx = (x || 0) + (width || 6) / 2;
+      return (
+        <g>
+          <line x1={cx} y1={yHigh} x2={cx} y2={yLow} stroke={color} strokeWidth={1.35} />
+          <rect
+            x={cx - candleWidth / 2}
+            y={bodyTop}
+            width={candleWidth}
+            height={bodyHeight}
+            rx={1}
+            fill={color}
+            stroke={color}
+            strokeWidth={0.5}
+          />
+        </g>
+      );
+    },
+    [yDomain],
+  );
 
   const historicalPriceLabel =
     period.interval === "1mo" ? "Monatskurs" : period.interval === "1wk" ? "Wochenkurs" : "Kurs";
@@ -676,7 +747,23 @@ export default function PriceChart({ ticker, onStatsUpdate }: PriceChartProps) {
             <p className="mt-2 text-[10px] font-extrabold uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400">
               {historicalPriceLabel}
             </p>
-            <p className="mt-0.5 text-lg font-black text-slate-950 dark:text-white">{formatPrice(d.price)}</p>
+            <p className="mt-0.5 text-lg font-black tabular-nums text-slate-950 dark:text-white">{formatPrice(d.price)}</p>
+            {typeof d.open === "number" && typeof d.high === "number" && typeof d.low === "number" ? (
+              <div className="mt-1.5 grid grid-cols-3 gap-1.5 rounded-lg border border-black/6 dark:border-white/10 bg-black/[0.02] dark:bg-white/[0.04] px-2 py-1 text-[10px] tabular-nums">
+                <div>
+                  <span className="text-slate-400">O: </span>
+                  <span className="font-bold text-slate-700 dark:text-slate-200">{formatPrice(d.open)}</span>
+                </div>
+                <div>
+                  <span className="text-slate-400">H: </span>
+                  <span className="font-bold text-emerald-700 dark:text-emerald-400">{formatPrice(d.high)}</span>
+                </div>
+                <div>
+                  <span className="text-slate-400">L: </span>
+                  <span className="font-bold text-red-600 dark:text-red-400">{formatPrice(d.low)}</span>
+                </div>
+              </div>
+            ) : null}
             {changeToLatest != null ? (
               <p className={`mt-1 text-[10px] font-bold ${changeToLatest >= 0 ? "text-emerald-700 dark:text-emerald-400" : "text-red-700 dark:text-red-400"}`}>
                 Änderung bis zum letzten Kurspunkt {changeToLatest >= 0 ? "+" : ""}{changeToLatest.toLocaleString("de-DE", { maximumFractionDigits: 2 })}% · ohne Div.
@@ -731,15 +818,38 @@ export default function PriceChart({ ticker, onStatsUpdate }: PriceChartProps) {
               {HISTORY_STATUS_LABELS[historyState]}
             </span>
           </div>
-          <div className="flex items-baseline gap-3">
-            <div className={`text-xl font-bold ${isPositive ? "text-emerald-700 dark:text-emerald-400" : "text-red-700 dark:text-red-400"}`}>
+          <div className="flex flex-wrap items-baseline gap-3">
+            {!loading && !fetchError && (inspectedPoint?.price ?? feedPrice ?? latestChartPrice) ? (
+              <div className="text-2xl font-black tracking-tight tabular-nums text-slate-950 dark:text-white sm:text-3xl">
+                {formatPrice((inspectedPoint ? inspectedPoint.price : (feedPrice ?? latestChartPrice)) as number)}
+              </div>
+            ) : null}
+            <div className={`text-lg font-bold tabular-nums ${isPositive ? "text-emerald-700 dark:text-emerald-400" : "text-red-700 dark:text-red-400"}`}>
               {loading || fetchError ? "—" : `${isPositive ? "+" : ""}${stats.changePct.toFixed(2)}%`}
             </div>
-            {!loading && !fetchError ? <div className="text-sm text-slate-500 dark:text-slate-400">
+            {!loading && !fetchError ? <div className="text-sm font-semibold tabular-nums text-slate-500 dark:text-slate-400">
               ({isPositive ? "+" : ""}
               {formatPrice(stats.change)})
             </div> : null}
           </div>
+          {!loading && !fetchError && inspectedPoint ? (
+            <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-semibold tabular-nums text-slate-500 dark:text-slate-400">
+              {typeof inspectedPoint.open === "number" ? (
+                <span>O: <strong className="text-slate-800 dark:text-slate-200">{formatPrice(inspectedPoint.open)}</strong></span>
+              ) : null}
+              {typeof inspectedPoint.high === "number" ? (
+                <span>H: <strong className="text-emerald-700 dark:text-emerald-400">{formatPrice(inspectedPoint.high)}</strong></span>
+              ) : null}
+              {typeof inspectedPoint.low === "number" ? (
+                <span>L: <strong className="text-red-600 dark:text-red-400">{formatPrice(inspectedPoint.low)}</strong></span>
+              ) : null}
+              {periodBounds.low != null && periodBounds.high != null ? (
+                <span className="rounded-md border border-black/8 dark:border-white/10 bg-black/[0.02] dark:bg-white/5 px-2 py-0.5 text-[10px]">
+                  {period.label}-Spanne: {formatPrice(periodBounds.low)} – {formatPrice(periodBounds.high)}
+                </span>
+              ) : null}
+            </div>
+          ) : null}
           {feedPrice !== null ? (
             <div role="group" aria-label="Separater Feed-Kurs" className="mt-2 flex flex-wrap items-baseline gap-x-2 gap-y-1 text-xs text-slate-500 dark:text-slate-400">
               <span>Letzter Feed-Kurs</span>
@@ -749,11 +859,45 @@ export default function PriceChart({ ticker, onStatsUpdate }: PriceChartProps) {
           ) : null}
         </div>
 
-        <div
-          className="chart-period-selector grid w-full max-w-full grid-cols-6 items-center gap-0.5 rounded-xl border border-black/8 bg-white/80 p-1 dark:border-white/10 dark:bg-white/5 sm:flex sm:w-auto sm:gap-1"
-          role="group"
-          aria-label="Zeitraum für den Kursverlauf"
-        >
+        <div className="flex flex-wrap items-center gap-2">
+          <div
+            className="inline-flex items-center gap-0.5 rounded-xl border border-black/8 bg-white/80 p-1 dark:border-white/10 dark:bg-white/5"
+            role="group"
+            aria-label="Chart-Darstellung"
+          >
+            <button
+              type="button"
+              onClick={() => setChartMode("area")}
+              aria-pressed={chartMode === "area"}
+              className={`inline-flex min-h-9 items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-bold transition-colors ${
+                chartMode === "area"
+                  ? "bg-[var(--accent)] text-white shadow-sm"
+                  : "text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
+              }`}
+            >
+              <Activity size={13} />
+              <span>Linie</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setChartMode("candles")}
+              aria-pressed={chartMode === "candles"}
+              className={`inline-flex min-h-9 items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-bold transition-colors ${
+                chartMode === "candles"
+                  ? "bg-[var(--accent)] text-white shadow-sm"
+                  : "text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
+              }`}
+            >
+              <BarChart2 size={13} />
+              <span>Kerzen</span>
+            </button>
+          </div>
+
+          <div
+            className="chart-period-selector grid w-full max-w-full grid-cols-8 items-center gap-0.5 rounded-xl border border-black/8 bg-white/80 p-1 dark:border-white/10 dark:bg-white/5 sm:flex sm:w-auto sm:gap-1"
+            role="group"
+            aria-label="Zeitraum für den Kursverlauf"
+          >
           {PERIODS.map((p) => (
             <button
               key={p.id}
@@ -783,6 +927,7 @@ export default function PriceChart({ ticker, onStatsUpdate }: PriceChartProps) {
               </span>
             </button>
           ))}
+          </div>
         </div>
       </div>
 
@@ -1003,9 +1148,9 @@ export default function PriceChart({ ticker, onStatsUpdate }: PriceChartProps) {
           <div className="flex h-full w-full flex-col gap-2">
             <div style={{ height: mainHeightPx }} className="min-h-[200px]">
               <ResponsiveContainer width={size.w} height={mainHeightPx} minWidth={0} minHeight={180}>
-                <AreaChart
+                <ComposedChart
                   data={chartData}
-                  margin={{ top: 8, right: 24, bottom: 0, left: 8 }}
+                  margin={{ top: 8, right: 8, bottom: 0, left: 4 }}
                   onMouseMove={inspectChartPoint}
                   onClick={inspectChartPoint}
                 >
@@ -1015,9 +1160,25 @@ export default function PriceChart({ ticker, onStatsUpdate }: PriceChartProps) {
                       <stop offset="95%" stopColor={isPositive ? "var(--chart-up)" : "var(--chart-down)"} stopOpacity={0} />
                     </linearGradient>
                   </defs>
-                  <CartesianGrid strokeDasharray="3 3" stroke="rgba(22,28,36,0.08)" vertical={false} />
+                  <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.12)" vertical={false} />
                   <XAxis dataKey="_chartIndex" tickFormatter={(index) => formatChartAxisDate(chartData[Number(index)], period.id)} interval="preserveStartEnd" axisLine={false} tickLine={false} tick={{ fill: "var(--chart-axis)", fontSize: 11 }} minTickGap={30} />
-                  <YAxis hide domain={yDomain} />
+                  <YAxis
+                    orientation="right"
+                    domain={yDomain}
+                    axisLine={false}
+                    tickLine={false}
+                    width={64}
+                    tick={{ fill: "var(--chart-axis)", fontSize: 10 }}
+                    tickFormatter={(val) => (typeof val === "number" && Number.isFinite(val) ? formatPrice(val) : "")}
+                  />
+                  {periodBounds.startPrice != null ? (
+                    <ReferenceLine
+                      y={periodBounds.startPrice}
+                      stroke="rgba(148,163,184,0.45)"
+                      strokeDasharray="3 3"
+                      strokeWidth={1}
+                    />
+                  ) : null}
                   {showEdgeLevels && edgeOverlay ? (
                     <>
                       {edgeOverlay.poc ? (
@@ -1134,18 +1295,28 @@ export default function PriceChart({ ticker, onStatsUpdate }: PriceChartProps) {
                   {showVWAP ? (
                     <Line type="monotone" dataKey="_vwap" stroke="#0891b2" strokeWidth={1.4} strokeOpacity={0.9} dot={false} />
                   ) : null}
-                  <Area
-                    type="monotone"
-                    dataKey="price"
-                    name="Kurs"
-                    stroke={isPositive ? "var(--chart-up)" : "var(--chart-down)"}
-                    strokeWidth={2.4}
-                    fillOpacity={1}
-                    fill="url(#colorPrice)"
-                    activeDot={{ r: 4.5, strokeWidth: 2, stroke: "#ffffff" }}
-                    animationDuration={850}
-                  />
-                </AreaChart>
+                  {chartMode === "candles" ? (
+                    <Bar
+                      dataKey="price"
+                      name="OHLC"
+                      background={{ fill: "transparent" }}
+                      shape={renderCandlestick}
+                      isAnimationActive={false}
+                    />
+                  ) : (
+                    <Area
+                      type="monotone"
+                      dataKey="price"
+                      name="Kurs"
+                      stroke={isPositive ? "var(--chart-up)" : "var(--chart-down)"}
+                      strokeWidth={2.4}
+                      fillOpacity={1}
+                      fill="url(#colorPrice)"
+                      activeDot={{ r: 4.5, strokeWidth: 2, stroke: "#ffffff" }}
+                      animationDuration={650}
+                    />
+                  )}
+                </ComposedChart>
               </ResponsiveContainer>
             </div>
 
@@ -1157,9 +1328,17 @@ export default function PriceChart({ ticker, onStatsUpdate }: PriceChartProps) {
                     <XAxis dataKey="_chartIndex" hide />
                     <YAxis hide />
                     <Bar dataKey="_volume" animationDuration={550}>
-                      {chartData.map((entry, idx) => (
-                        <Cell key={`vol-${idx}`} fill={(entry._macd ?? 0) >= 0 ? "#2563eb" : "#64748b"} fillOpacity={0.6} />
-                      ))}
+                      {chartData.map((entry, idx) => {
+                        const prevPrice = idx > 0 ? chartData[idx - 1].price : entry.price;
+                        const isUpBar = entry.price >= (entry.open ?? prevPrice);
+                        return (
+                          <Cell
+                            key={`vol-${idx}`}
+                            fill={isUpBar ? "var(--chart-up, #059669)" : "var(--chart-down, #dc2626)"}
+                            fillOpacity={0.45}
+                          />
+                        );
+                      })}
                     </Bar>
                   </BarChart>
                 </ResponsiveContainer>

@@ -540,8 +540,9 @@ h6,
 
 .dashboard-brief-slot {
   max-height: min(760px, 78vh);
-  overflow: auto;
-  border-radius: 2rem;
+  overflow-x: hidden;
+  overflow-y: auto;
+  border-radius: 1rem;
   scrollbar-width: thin;
 }
 

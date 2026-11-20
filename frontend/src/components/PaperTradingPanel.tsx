@@ -694,7 +694,7 @@ export default function PaperTradingPanel({ data, onAnalyze, onRefresh }: PaperT
 
   return (
     <section className="space-y-6">
-      <div data-testid="decision-scope-paper" className="rounded-[1.35rem] border border-amber-300 bg-amber-50/95 px-4 py-3 text-sm text-amber-950">
+      <div data-testid="decision-scope-paper" className="rounded-2xl border border-amber-500/25 bg-amber-50/90 px-4 py-3 text-sm text-amber-950 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
         <div className="font-extrabold uppercase tracking-[0.16em]">Paper-only · simuliertes Kapital</div>
         <div className="mt-1 leading-6">
           {data?.decision_scope?.description || "Simuliertes Lernen ohne Brokerorder oder Echtgeldwirkung."}
@@ -2713,11 +2713,11 @@ export default function PaperTradingPanel({ data, onAnalyze, onRefresh }: PaperT
               })}
             </div>
           ) : (
-            <div className="mt-3 rounded-xl border border-dashed border-cyan-500/25 bg-white/75 px-3 py-3 text-cyan-800">
+            <div className="mt-3 rounded-xl border border-dashed border-cyan-500/25 bg-white/75 px-3 py-3 text-cyan-800 dark:border-cyan-500/30 dark:bg-cyan-500/10 dark:text-cyan-200">
               Neue Trades speichern das Entry-Regime ab jetzt. Bestehende historische Trades werden nicht rückwirkend geschätzt.
             </div>
           )}
-          <div className="mt-3 font-semibold text-cyan-900">{marketRegimePerformance.policy || "Belastbare Bewertung erst ab 30 geschlossenen Trades je Regime."}</div>
+          <div className="mt-3 font-semibold text-cyan-900 dark:text-cyan-200">{marketRegimePerformance.policy || "Belastbare Bewertung erst ab 30 geschlossenen Trades je Regime."}</div>
         </div>
 
         <div className="mt-4 rounded-2xl border border-black/8 bg-black/[0.02] dark:border-white/10 dark:bg-white/5 p-4 text-xs text-slate-700 dark:text-slate-300">
@@ -2973,7 +2973,7 @@ export default function PaperTradingPanel({ data, onAnalyze, onRefresh }: PaperT
                         </div>
                       ) : null}
                       {item.trade_ticket.entry_market_regime ? (
-                        <div className="mt-3 rounded-xl border border-cyan-200 bg-cyan-50 px-3 py-2 text-[11px] font-semibold leading-5 text-cyan-900">
+                        <div className="mt-3 rounded-xl border border-cyan-500/25 bg-cyan-50 px-3 py-2 text-[11px] font-semibold leading-5 text-cyan-900 dark:border-cyan-500/30 dark:bg-cyan-500/10 dark:text-cyan-200">
                           Entry-Regime: {item.trade_ticket.entry_market_regime.risk_appetite?.label || "unbekannt"} · Trend {item.trade_ticket.entry_market_regime.trend?.label || "unbekannt"} · Volatilität {item.trade_ticket.entry_market_regime.volatility?.label || "unbekannt"} (Proxy) · Breite {item.trade_ticket.entry_market_regime.breadth?.label || "unbekannt"} (Proxy)
                         </div>
                       ) : null}

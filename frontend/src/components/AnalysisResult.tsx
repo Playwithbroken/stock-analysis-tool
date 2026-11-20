@@ -85,6 +85,14 @@ const clampScore = (value: number | null | undefined): number => {
   return Math.max(-100, Math.min(100, value));
 };
 
+// Backend analyzer.py scores are centered around 0 on [-50, +50] (>25 BUY, >10 ACCUMULATE, -10..10 HOLD, <-10 REDUCE).
+// Normalize centered [-50, +50] scores onto the 0..100 scale expected by the UI gauges and thresholds.
+const toScore100 = (raw: number | null | undefined, isAlready0To100 = false): number => {
+  if (raw == null || !Number.isFinite(raw)) return 50;
+  const val = isAlready0To100 ? raw : 50 + raw;
+  return Math.round(Math.max(0, Math.min(100, val)));
+};
+
 const scoreTone = (value: number | null | undefined): string => {
   const score = clampScore(value);
   if (score >= 65) return "border-emerald-500/20 bg-emerald-500/10 text-emerald-800 dark:border-emerald-500/30 dark:text-emerald-400";
@@ -247,17 +255,27 @@ export default function AnalysisResult({
   const liveQuote = realtimeQuotes[data.ticker];
   const dataQuality = getAnalysisQualityState(data.data_quality);
   const fetchedAt = formatAnalysisFetchTime(data.fetch_time);
-  const scoreValue = clampScore(total_score);
+  const scoreValue = toScore100(total_score);
   const assetClass = inferAssetClass(data.ticker, data);
   const inferredRiskLevel = inferRiskLevel(scoreValue, chartStats?.changePct ?? price_data?.change_1y, assetClass);
   const verdictTone =
     scoreValue >= 70
       ? "bg-emerald-500/12 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-400"
-      : scoreValue <= -20
+      : scoreValue <= 35
         ? "bg-red-500/12 text-red-700 dark:bg-red-500/20 dark:text-red-400"
         : "bg-amber-500/12 text-amber-700 dark:bg-amber-500/20 dark:text-amber-400";
-  const technicalScore = clampScore(analysis?.technical?.score ?? total_score);
-  const fundamentalScore = clampScore(analysis?.fundamental?.score ?? total_score);
+  const rawTechScores = [analysis?.technical?.score, analysis?.price?.score, analysis?.volatility?.score].filter(
+    (v): v is number => typeof v === "number" && Number.isFinite(v),
+  );
+  const rawFundScores = [analysis?.fundamental?.score, analysis?.fundamentals?.score, analysis?.earnings?.score].filter(
+    (v): v is number => typeof v === "number" && Number.isFinite(v),
+  );
+  const technicalScore = rawTechScores.length
+    ? toScore100(rawTechScores.reduce((a, b) => a + b, 0) / rawTechScores.length)
+    : scoreValue;
+  const fundamentalScore = rawFundScores.length
+    ? toScore100(rawFundScores.reduce((a, b) => a + b, 0) / rawFundScores.length)
+    : scoreValue;
   const financialStatements = fundamentals?.financial_statements || {};
   const annualFinancials = Array.isArray(financialStatements?.annual)
     ? financialStatements.annual
@@ -535,7 +553,7 @@ export default function AnalysisResult({
     doc.setFillColor(245, 245, 248);
     doc.rect(14, 75, pageWidth - 28, 30, "F");
     doc.setFontSize(12);
-    doc.text(`Performance-Score: ${total_score?.toFixed(1)} / 100`, 20, 85);
+    doc.text(`Performance-Score: ${scoreValue.toFixed(0)} / 100`, 20, 85);
     doc.text(`Marktbewertung: ${localizeAnalysisLabel(valuation || "N/A")}`, 20, 92);
     doc.text(
       `Handlungsempfehlung: ${localizeRecommendationAction(recommendation?.action || "N/A")}`,

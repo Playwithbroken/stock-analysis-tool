@@ -1,7 +1,34 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import worldMapSvgUrl from "../assets/world-map-wikimedia.svg?url";
 import { localizeMarketRegime, normalizeGermanDisplayText } from "../lib/displayText";
-import { Bell, Layers3, ListFilter, MapPinned, Target, X } from "lucide-react";
+import { Bell, Globe, Layers3, ListFilter, Map as MapIcon, MapPinned, Target, X } from "lucide-react";
+import type { GlobeEventPin, GlobeRegionPin } from "./InteractiveGlobe";
+
+const InteractiveGlobe = lazy(() => import("./InteractiveGlobe"));
+
+const REGION_LON_LAT: Record<string, [number, number]> = {
+  USA: [-98, 39],
+  Europe: [10, 50],
+  Europa: [10, 50],
+  Asia: [114, 31],
+  Asien: [114, 31],
+  "Middle East": [46, 26],
+  "Naher Osten": [46, 26],
+  Commodities: [24, 8],
+  Rohstoffe: [24, 8],
+  Global: [-26, 20],
+};
+
+function parsePercentToLonLat(leftStr?: string | number, topStr?: string | number, fallbackRegion?: string): [number, number] {
+  const leftNum = typeof leftStr === "string" ? parseFloat(leftStr) : Number(leftStr);
+  const topNum = typeof topStr === "string" ? parseFloat(topStr) : Number(topStr);
+  if (Number.isFinite(leftNum) && Number.isFinite(topNum)) {
+    const lon = Math.max(-175, Math.min(175, (leftNum / 100) * 360 - 180));
+    const lat = Math.max(-72, Math.min(72, 82 - (topNum / 100) * 150));
+    return [lon, lat];
+  }
+  return REGION_LON_LAT[fallbackRegion || "Global"] || [10, 30];
+}
 
 // Lazy-load world map SVG — keeps initial bundle ~280KB smaller
 type CountryTone = "red" | "amber" | "blue" | "green" | "slate";
@@ -1108,6 +1135,22 @@ export default function WorldMarketMap({
   const [showRegionCards, setShowRegionCards] = useState(false);
   const [showLiveAlert, setShowLiveAlert] = useState(true);
   const [showEventLayer, setShowEventLayer] = useState(true);
+  const [mapViewMode, setMapViewMode] = useState<"3d" | "2d">(() => {
+    try {
+      const saved = localStorage.getItem("world_map_view_mode");
+      return saved === "2d" ? "2d" : "3d";
+    } catch {
+      return "3d";
+    }
+  });
+  const handleChangeMapViewMode = useCallback((mode: "3d" | "2d") => {
+    setMapViewMode(mode);
+    try {
+      localStorage.setItem("world_map_view_mode", mode);
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
   const [showFocusOverlay, setShowFocusOverlay] = useState(() => {
     try {
       return localStorage.getItem("world_map_focus_dismissed") !== "true";
@@ -1690,6 +1733,35 @@ export default function WorldMarketMap({
     [dataCurrent, regions],
   );
 
+  const globeRegionPins = useMemo<GlobeRegionPin[]>(
+    () =>
+      mapRegionCards.map((card) => ({
+        label: card.label,
+        displayLabel: regionDisplayLabel(card.label),
+        flag: regionFlag(card.label),
+        avgChange: card.avgChange,
+        assetTicker: card.assetTicker,
+        tone: card.tone === "positive" || card.tone === "negative" ? card.tone : "neutral",
+        coords: REGION_LON_LAT[card.label] || [10, 30],
+        active: selectedRegion === card.label,
+      })),
+    [mapRegionCards, selectedRegion],
+  );
+
+  const globeEventPins = useMemo<GlobeEventPin[]>(
+    () =>
+      positionedGeoSignals.map((item, index) => ({
+        id: String(index),
+        title: item.title,
+        region: item.region || "Global",
+        icon: item.markerIcon,
+        tone: item.markerTone as GlobeEventPin["tone"],
+        coords: parsePercentToLonLat(item.adjustedStyle?.left, item.adjustedStyle?.top, item.region),
+        active: pinnedEventIndex === index,
+      })),
+    [positionedGeoSignals, pinnedEventIndex],
+  );
+
   return (
     <section className="surface-panel world-market-map relative overflow-hidden rounded-[2.5rem] p-5 sm:p-8">
 
@@ -1718,7 +1790,39 @@ export default function WorldMarketMap({
               in einer kompakten Makro-Ansicht.
             </p>
           </div>
-          <div className="flex flex-wrap gap-2" role="group" aria-label="Weltmarktregion auswählen">
+          <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Weltmarktregion auswählen">
+            <div
+              className="flex items-center rounded-full border border-black/10 bg-white/80 p-0.5 dark:border-white/15 dark:bg-white/5"
+              role="group"
+              aria-label="Kartenansicht wechseln"
+            >
+              <button
+                type="button"
+                onClick={() => handleChangeMapViewMode("3d")}
+                aria-pressed={mapViewMode === "3d"}
+                className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[10px] font-extrabold uppercase tracking-[0.14em] transition-all ${
+                  mapViewMode === "3d"
+                    ? "bg-[var(--accent)] text-white"
+                    : "text-slate-500 hover:text-slate-900 dark:text-neutral-300 dark:hover:text-white"
+                }`}
+              >
+                <Globe size={12} aria-hidden="true" />
+                3D Globus
+              </button>
+              <button
+                type="button"
+                onClick={() => handleChangeMapViewMode("2d")}
+                aria-pressed={mapViewMode === "2d"}
+                className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[10px] font-extrabold uppercase tracking-[0.14em] transition-all ${
+                  mapViewMode === "2d"
+                    ? "bg-[var(--accent)] text-white"
+                    : "text-slate-500 hover:text-slate-900 dark:text-neutral-300 dark:hover:text-white"
+                }`}
+              >
+                <MapIcon size={12} aria-hidden="true" />
+                2D Karte
+              </button>
+            </div>
             {regions.map((region) => (
               <button
                 key={region.label}
@@ -2028,14 +2132,45 @@ export default function WorldMarketMap({
           <div className="world-map-shell relative hidden h-fit overflow-hidden rounded-[2rem] border border-black/8 dark:border-white/10 bg-[#eaf0f6] dark:bg-[#18181b] p-4 sm:block sm:p-5">
             <div
               className="world-map-canvas interactive-world-map relative w-full min-h-[260px] max-h-[min(76vh,760px)] [aspect-ratio:16/8.6] overflow-hidden rounded-[1.4rem] border border-black/6 bg-[#f5f5f7] dark:bg-[#121214] sm:min-h-[320px] xl:min-h-[430px]"
-              {...mapCanvasHandlers}
+              {...(mapViewMode === "2d" ? mapCanvasHandlers : {})}
             >
-            <div className="absolute inset-0 rounded-[1.4rem] opacity-95">
-              <div className="world-map-glow pointer-events-none absolute inset-0 bg-black/[0.01] dark:bg-white/[0.01]" />
-              <div className="world-map-interactive-layer absolute inset-0" style={mapContentStyle}>
-                <InlineWorldMap highlights={countryHighlights} />
+            {mapViewMode === "3d" ? (
+              <div className="absolute inset-0 rounded-[1.4rem]">
+                <Suspense
+                  fallback={
+                    <div className="flex h-full w-full items-center justify-center text-xs font-semibold text-slate-500 dark:text-slate-400">
+                      3D-Globus wird geladen...
+                    </div>
+                  }
+                >
+                  <InteractiveGlobe
+                    selectedRegion={selectedRegion}
+                    countryHighlights={countryHighlights}
+                    regionPins={globeRegionPins}
+                    eventPins={globeEventPins}
+                    showRegionPins={showRegionCards}
+                    showEventPins={showEventLayer}
+                    zoom={mapView.zoom}
+                    onZoomChange={(nextZoom) => setMapZoom(() => nextZoom)}
+                    onSelectRegion={onSelectRegion}
+                    onSelectEvent={(eventId) => {
+                      const idx = Number(eventId);
+                      if (Number.isFinite(idx)) {
+                        setPinnedEventIndex(idx);
+                        setImpactDrawerOpen(true);
+                      }
+                    }}
+                  />
+                </Suspense>
               </div>
-            </div>
+            ) : (
+              <div className="absolute inset-0 rounded-[1.4rem] opacity-95">
+                <div className="world-map-glow pointer-events-none absolute inset-0 bg-black/[0.01] dark:bg-white/[0.01]" />
+                <div className="world-map-interactive-layer absolute inset-0" style={mapContentStyle}>
+                  <InlineWorldMap highlights={countryHighlights} />
+                </div>
+              </div>
+            )}
 
             <div className="absolute left-4 top-4 z-30 hidden w-12 flex-col items-center gap-2 rounded-[1rem] border border-black/8 dark:border-white/10 bg-white/92 dark:bg-[#1d1d1f]/90 p-2 shadow-[0_14px_30px_rgba(0,0,0,0.12)] md:flex">
               {[
@@ -2081,10 +2216,12 @@ export default function WorldMarketMap({
               ))}
             </div>
             <div className="world-map-gesture-hint absolute bottom-4 left-4 z-30 hidden rounded-full border border-black/8 dark:border-white/10 bg-white/90 dark:bg-[#1d1d1f]/90 px-3 py-1.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-600 dark:text-slate-300 shadow-[0_10px_24px_rgba(0,0,0,0.1)] md:block">
-              Rad zoomt / ziehen bewegt / Esc reset / {mapZoomLabel}
+              {mapViewMode === "3d"
+                ? `Ziehen dreht / Rad zoomt / Land klicken / ${mapZoomLabel}`
+                : `Rad zoomt / ziehen bewegt / Esc reset / ${mapZoomLabel}`}
             </div>
 
-            {showRegionCards
+            {mapViewMode === "2d" && showRegionCards
               ? mapRegionCards.map((card) => (
                   <button
                     key={card.label}
@@ -2208,6 +2345,7 @@ export default function WorldMarketMap({
               </div>
             ) : null}
 
+            {mapViewMode === "2d" ? (
             <div className="world-map-interactive-layer pointer-events-none absolute inset-0" style={mapContentStyle}>
             {showEventLayer && positionedGeoSignals.map((item, index) => (
               <button
@@ -2293,6 +2431,7 @@ export default function WorldMarketMap({
               </button>
             ))}
             </div>
+            ) : null}
 
             {showLiveAlert && activePulseEvent && hoveredEventIndex == null ? (
                 <a

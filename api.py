@@ -5316,7 +5316,7 @@ async def oracle_chat(req: OracleRequest):
                     "verdict": analyzer.get_one_sentence_verdict(),
                     "fundamentals": data.get("fundamentals", {}) or {},
                     "volatility": vol_data,
-                    "dcf": dcf_data if isinstance(dcf_data, dict) and dcf_data.get("valid") else None,
+                    "dcf": dcf_data if isinstance(dcf_data, dict) and dcf_data.get("fair_value") is not None else None,
                     "analyst_data": data.get("analyst_data", {}) or {},
                     "earnings_history": data.get("earnings_history", []) or [],
                     "guidance_signal": data.get("guidance_signal", {}) or {},
@@ -6114,10 +6114,10 @@ async def oracle_chat(req: OracleRequest):
         target_2_price = round(spot_val * (1.0 + (stop_distance_pct * 2.5) / 100.0), 2)
 
         primary_dcf = primary.get("dcf") if isinstance(primary.get("dcf"), dict) else None
-        dcf_fair = _safe_float(primary_dcf.get("intrinsic_value")) if primary_dcf else None
+        dcf_fair = _safe_float(primary_dcf.get("fair_value") or primary_dcf.get("intrinsic_value")) if primary_dcf else None
         dcf_upside = _safe_float(primary_dcf.get("upside_pct")) if primary_dcf else None
-        dcf_buy_under = _safe_float(primary_dcf.get("buy_under_price")) if primary_dcf else None
-        dcf_method = (primary_dcf.get("assumptions") or {}).get("fcf_method") if primary_dcf else None
+        dcf_buy_under = _safe_float(primary_dcf.get("target_buy_price") or primary_dcf.get("buy_under_price")) if primary_dcf else None
+        dcf_method = (primary_dcf.get("inputs") or {}).get("base_fcf_source") if primary_dcf else None
 
         shares_count = round(planned_amount / spot_val, 2) if spot_val > 0 else 0.0
         risk_at_stop = round(planned_amount * (stop_distance_pct / 100.0), 2)
@@ -6231,7 +6231,7 @@ async def oracle_chat(req: OracleRequest):
             t_fwd_pe = _pick_number(t_fund, "forward_pe", "forwardPE")
             t_rev_g = _pick_number(t_fund, "revenue_growth", "revenueGrowth")
             t_margin = _pick_number(t_fund, "profit_margin", "profitMargins")
-            t_dcf_fair = _safe_float(t_dcf.get("intrinsic_value")) if isinstance(t_dcf, dict) else None
+            t_dcf_fair = _safe_float(t_dcf.get("fair_value") or t_dcf.get("intrinsic_value")) if isinstance(t_dcf, dict) else None
             t_dcf_up = _safe_float(t_dcf.get("upside_pct")) if isinstance(t_dcf, dict) else None
             t_ann_vol = _safe_float(t_vol.get("volatility_annual")) if isinstance(t_vol, dict) else None
 

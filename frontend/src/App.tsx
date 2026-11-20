@@ -520,7 +520,14 @@ function AppContent() {
   const ONBOARDING_DISMISS_COOLDOWN_MS = 7 * 24 * 60 * 60 * 1000;
   const ONBOARDING_NUDGE_ENABLED = false;
   const { theme, setTheme } = useTheme();
-  const toggleTheme = () => setTheme(theme === "dark" ? "premium-light" : "dark");
+  const toggleTheme = () =>
+    setTheme(
+      theme === "premium-light"
+        ? "dark"
+        : theme === "dark"
+          ? "terminal-hud"
+          : "premium-light",
+    );
   const installPrompt = useInstallPrompt();
   const [activeTab, setActiveTab] = useState<Tab>(() => {
     return (localStorage.getItem("activeTab") as Tab) || "dashboard";
@@ -1537,10 +1544,23 @@ function AppContent() {
               </button>
               <button
                 onClick={toggleTheme}
-                aria-label="Darstellung wechseln"
+                aria-label="Darstellung wechseln (Hell / Dunkel / Terminal HUD)"
+                title={
+                  theme === "terminal-hud"
+                    ? "Terminal HUD aktiv"
+                    : theme === "dark"
+                      ? "Dunkel aktiv"
+                      : "Hell aktiv"
+                }
                 className="mobile-topbar-icon"
               >
-                {theme === "dark" ? <Sun size={14} /> : <Moon size={14} />}
+                {theme === "terminal-hud" ? (
+                  <span className="text-[9px] font-black tracking-tighter text-cyan-400">HUD</span>
+                ) : theme === "dark" ? (
+                  <Sun size={14} />
+                ) : (
+                  <Moon size={14} />
+                )}
               </button>
               <button
                 onClick={handleInstallApp}
@@ -1659,14 +1679,55 @@ function AppContent() {
                 >
                   {currency}
                 </button>
-                {/* Theme toggle */}
-                <button
-                  onClick={toggleTheme}
-                  aria-label="Darstellung wechseln"
-                  className="rounded-[1rem] border border-[var(--line-subtle)] bg-[var(--bg-elevated)] p-2.5 text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)]"
+                {/* Theme selector: Hell / Dunkel / Terminal HUD */}
+                <div
+                  className="flex items-center rounded-[1rem] border border-[var(--line-subtle)] bg-[var(--bg-elevated)] p-1"
+                  role="group"
+                  aria-label="Darstellungsmodus wählen"
                 >
-                  {theme === "dark" ? <Sun size={16} /> : <Moon size={16} />}
-                </button>
+                  <button
+                    type="button"
+                    onClick={() => setTheme("premium-light")}
+                    aria-label="Heller Modus"
+                    aria-pressed={theme === "premium-light"}
+                    title="Heller Modus"
+                    className={`rounded-[0.75rem] px-2 py-1.5 transition-colors ${
+                      theme === "premium-light"
+                        ? "bg-[#101114] text-white"
+                        : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                    }`}
+                  >
+                    <Sun size={14} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setTheme("dark")}
+                    aria-label="Dunkler Modus"
+                    aria-pressed={theme === "dark"}
+                    title="Dunkler Modus"
+                    className={`rounded-[0.75rem] px-2 py-1.5 transition-colors ${
+                      theme === "dark"
+                        ? "bg-white text-black"
+                        : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                    }`}
+                  >
+                    <Moon size={14} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setTheme("terminal-hud")}
+                    aria-label="Terminal HUD Modus"
+                    aria-pressed={theme === "terminal-hud"}
+                    title="Terminal HUD (SMART Data Visualization)"
+                    className={`rounded-[0.75rem] px-2.5 py-1.5 text-[10px] font-extrabold uppercase tracking-[0.14em] transition-colors ${
+                      theme === "terminal-hud"
+                        ? "bg-cyan-400 text-[#031018] shadow-[0_0_14px_rgba(34,211,238,0.45)]"
+                        : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                    }`}
+                  >
+                    HUD
+                  </button>
+                </div>
                 <button
                   onClick={handleInstallApp}
                   className={`whitespace-nowrap rounded-[1rem] border px-3 py-2 text-[11px] font-extrabold uppercase tracking-[0.16em] transition-colors sm:px-4 sm:py-2.5 sm:text-xs sm:tracking-[0.18em] ${

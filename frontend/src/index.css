@@ -1921,3 +1921,212 @@ h6,
 .rating-neutral {
   color: var(--warning);
 }
+
+/* ─── Terminal HUD Theme (SMART Data Visualization GUI inspired) ─────────── */
+[data-hud="terminal"] {
+  --primary-50: #04070c;
+  --primary-100: #070d16;
+  --primary-200: #0b1422;
+
+  --secondary-700: #7ea8be;
+  --secondary-800: #bae6fd;
+  --secondary-900: #ecfeff;
+
+  --accent: #22d3ee;
+  --accent-strong: #06b6d4;
+  --accent-soft: rgba(34, 211, 238, 0.12);
+
+  --bg-base: #04070c;
+  --bg-canvas: #060b12;
+  --bg-elevated: rgba(8, 16, 28, 0.88);
+  --bg-panel: rgba(7, 14, 24, 0.90);
+  --bg-strong: #03070e;
+  --bg-soft: rgba(12, 26, 44, 0.78);
+  --line-subtle: rgba(34, 211, 238, 0.18);
+  --line-strong: rgba(34, 211, 238, 0.42);
+  --text-primary: #eefaff;
+  --text-secondary: #8eb5c9;
+  --text-tertiary: #648ca3;
+  --success: #2dd4bf;
+  --danger: #fb7185;
+  --warning: #fbbf24;
+  --shadow-soft: 0 0 0 1px rgba(34, 211, 238, 0.08), 0 18px 46px rgba(0, 0, 0, 0.65);
+  --shadow-card: 0 0 0 1px rgba(34, 211, 238, 0.07), 0 10px 28px rgba(0, 0, 0, 0.55);
+}
+
+[data-hud="terminal"] body {
+  background-color: #04070c;
+  background-image:
+    radial-gradient(ellipse 80% 42% at 50% -10%, rgba(34, 211, 238, 0.14), transparent 68%),
+    linear-gradient(rgba(34, 211, 238, 0.032) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(34, 211, 238, 0.032) 1px, transparent 1px);
+  background-size: 100% 100%, 28px 28px, 28px 28px;
+  background-attachment: fixed;
+  font-variant-numeric: tabular-nums;
+}
+
+[data-hud="terminal"] .header-gradient {
+  background: linear-gradient(180deg, rgba(4, 8, 15, 0.96), rgba(4, 8, 15, 0.90) 75%, rgba(4, 8, 15, 0.75)) !important;
+}
+
+[data-hud="terminal"] .app-shell-header {
+  background: linear-gradient(180deg, rgba(8, 17, 30, 0.94), rgba(5, 11, 20, 0.92)) !important;
+  border-color: rgba(34, 211, 238, 0.28) !important;
+  border-radius: 0.9rem !important;
+  box-shadow:
+    inset 0 1px 0 rgba(34, 211, 238, 0.32),
+    0 14px 36px rgba(0, 0, 0, 0.6) !important;
+}
+
+[data-hud="terminal"] .surface-panel {
+  position: relative;
+  background: linear-gradient(180deg, rgba(9, 18, 31, 0.90) 0%, rgba(5, 11, 20, 0.92) 100%) !important;
+  border: 1px solid rgba(34, 211, 238, 0.22) !important;
+  border-radius: 0.85rem !important;
+  box-shadow:
+    inset 0 1px 0 rgba(34, 211, 238, 0.24),
+    0 18px 44px rgba(0, 0, 0, 0.58) !important;
+}
+
+[data-hud="terminal"] .surface-panel::before {
+  content: "";
+  position: absolute;
+  top: -1px;
+  left: 14px;
+  width: 42px;
+  height: 2px;
+  background: #22d3ee;
+  box-shadow: 0 0 10px rgba(34, 211, 238, 0.85);
+  pointer-events: none;
+}
+
+[data-hud="terminal"] .surface-panel::after {
+  content: "";
+  position: absolute;
+  bottom: -1px;
+  right: 14px;
+  width: 18px;
+  height: 2px;
+  background: rgba(34, 211, 238, 0.7);
+  pointer-events: none;
+}
+
+[data-hud="terminal"] .glass-card {
+  background: rgba(8, 16, 28, 0.84) !important;
+  border: 1px solid rgba(34, 211, 238, 0.18) !important;
+  border-radius: 0.75rem !important;
+  box-shadow: inset 0 1px 0 rgba(34, 211, 238, 0.14), 0 10px 24px rgba(0, 0, 0, 0.45) !important;
+}
+
+[data-hud="terminal"] .glass-card:hover {
+  border-color: rgba(34, 211, 238, 0.42) !important;
+  box-shadow: 0 0 20px rgba(34, 211, 238, 0.12), 0 14px 32px rgba(0, 0, 0, 0.55) !important;
+}
+
+/* Signature SMART HUD section header: [■] TITLE + cyan hairline */
+[data-hud="terminal"] .dashboard-section-label {
+  position: relative;
+  padding-bottom: 0.45rem;
+  border-bottom: 1px solid rgba(34, 211, 238, 0.22);
+  color: #67e8f9 !important;
+}
+
+[data-hud="terminal"] .dashboard-section-label::before {
+  content: "";
+  display: inline-block;
+  width: 0.5rem;
+  height: 0.5rem;
+  margin-right: 0.45rem;
+  border: 1.5px solid #22d3ee;
+  background: rgba(34, 211, 238, 0.35);
+  box-shadow: 0 0 8px rgba(34, 211, 238, 0.65);
+  flex-shrink: 0;
+}
+
+[data-hud="terminal"] .dashboard-section-label::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  bottom: -1px;
+  width: 34px;
+  height: 2px;
+  background: #22d3ee;
+}
+
+[data-hud="terminal"] .dashboard-priority-card,
+[data-hud="terminal"] .dashboard-command-panel {
+  background: rgba(8, 16, 28, 0.88) !important;
+  border-color: rgba(34, 211, 238, 0.22) !important;
+  border-radius: 0.8rem !important;
+}
+
+/* Crisp cyan active pills & CTA buttons with guaranteed dark obsidian ink */
+[data-hud="terminal"] .bg-\[var\(--accent\)\],
+[data-hud="terminal"] .bg-\[var\(--accent-strong\)\],
+[data-hud="terminal"] .bg-\[\#101114\],
+[data-hud="terminal"] .dark\:bg-white,
+[data-hud="terminal"] .header-movers-periods button[aria-pressed="true"],
+[data-hud="terminal"] .chart-period-selector button[aria-pressed="true"] {
+  background-color: #22d3ee !important;
+  color: #031018 !important;
+  box-shadow: 0 0 16px rgba(34, 211, 238, 0.30) !important;
+}
+
+[data-hud="terminal"] .bg-\[var\(--accent\)\] *,
+[data-hud="terminal"] .bg-\[var\(--accent-strong\)\] *,
+[data-hud="terminal"] .bg-\[\#101114\] *,
+[data-hud="terminal"] .dark\:bg-white *,
+[data-hud="terminal"] .surface-panel .bg-\[var\(--accent\)\],
+[data-hud="terminal"] .surface-panel .bg-\[var\(--accent\)\] *,
+[data-hud="terminal"] .surface-panel .bg-\[\#101114\],
+[data-hud="terminal"] .surface-panel .bg-\[\#101114\] *,
+[data-hud="terminal"] .surface-panel .dark\:bg-white,
+[data-hud="terminal"] .surface-panel .dark\:bg-white * {
+  color: #031018 !important;
+}
+
+/* GIS Command-Center World Map & Price Chart in Terminal HUD */
+[data-hud="terminal"] .world-map-canvas {
+  background: radial-gradient(circle at 50% 45%, #07192b 0%, #030912 72%) !important;
+  border-color: rgba(34, 211, 238, 0.32) !important;
+  box-shadow: inset 0 0 40px rgba(34, 211, 238, 0.08) !important;
+}
+
+[data-hud="terminal"] .world-map-inline {
+  filter: contrast(1.18) saturate(1.15) hue-rotate(-8deg) drop-shadow(0 0 6px rgba(34, 211, 238, 0.25)) !important;
+}
+
+[data-hud="terminal"] .price-chart {
+  background: linear-gradient(180deg, #060e1a 0%, #040911 100%) !important;
+  --chart-up: #22d3ee;
+  --chart-down: #fb7185;
+  --chart-axis: #7dd3fc;
+  --chart-marker: #22d3ee;
+  --chart-cursor: #67e8f9;
+}
+
+[data-hud="terminal"] .recharts-cartesian-grid line {
+  stroke: rgba(34, 211, 238, 0.10) !important;
+}
+
+[data-hud="terminal"] .ticker-marquee-chip,
+[data-hud="terminal"] .header-movers-tape,
+[data-hud="terminal"] .header-favorites-tape {
+  background: rgba(7, 16, 28, 0.85) !important;
+  border-color: rgba(34, 211, 238, 0.20) !important;
+}
+
+[data-hud="terminal"] .ticker-marquee-wrap::before {
+  background: linear-gradient(90deg, #04070c, transparent) !important;
+}
+
+[data-hud="terminal"] .ticker-marquee-wrap::after {
+  background: linear-gradient(270deg, #04070c, transparent) !important;
+}
+
+[data-hud="terminal"] .mobile-topbar,
+[data-hud="terminal"] .mobile-tabbar,
+[data-hud="terminal"] nav {
+  background: rgba(6, 13, 24, 0.95) !important;
+  border-color: rgba(34, 211, 238, 0.24) !important;
+}

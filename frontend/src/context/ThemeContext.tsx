@@ -6,7 +6,7 @@ import React, {
   ReactNode,
 } from "react";
 
-type Theme = "premium-light" | "dark";
+type Theme = "premium-light" | "dark" | "terminal-hud";
 
 interface ThemeContextType {
   theme: Theme;
@@ -20,7 +20,9 @@ export const ThemeProvider: React.FC<{ children: ReactNode }> = ({
 }) => {
   const [theme, setThemeState] = useState<Theme>(() => {
     const saved = localStorage.getItem("preferred_theme") as Theme | null;
-    if (saved) return saved;
+    if (saved === "premium-light" || saved === "dark" || saved === "terminal-hud") {
+      return saved;
+    }
     // Respect system preference
     if (typeof window !== "undefined" && window.matchMedia?.("(prefers-color-scheme: dark)").matches) {
       return "dark";
@@ -41,12 +43,19 @@ export const ThemeProvider: React.FC<{ children: ReactNode }> = ({
 
   useEffect(() => {
     const root = document.documentElement;
-    if (theme === "dark") {
+    if (theme === "terminal-hud") {
       root.setAttribute("data-theme", "dark");
+      root.setAttribute("data-hud", "terminal");
+      root.classList.add("dark", "hud-terminal");
+    } else if (theme === "dark") {
+      root.setAttribute("data-theme", "dark");
+      root.removeAttribute("data-hud");
       root.classList.add("dark");
+      root.classList.remove("hud-terminal");
     } else {
       root.removeAttribute("data-theme");
-      root.classList.remove("dark");
+      root.removeAttribute("data-hud");
+      root.classList.remove("dark", "hud-terminal");
     }
   }, [theme]);
 
@@ -58,9 +67,9 @@ export const ThemeProvider: React.FC<{ children: ReactNode }> = ({
       fetch("/api/settings/profile")
         .then((r) => (r.ok ? r.json() : null))
         .then((data) => {
-          if (data?.theme === "dark") {
-            setThemeState("dark");
-            localStorage.setItem("preferred_theme", "dark");
+          if (data?.theme === "dark" || data?.theme === "terminal-hud") {
+            setThemeState(data.theme);
+            localStorage.setItem("preferred_theme", data.theme);
           }
         })
         .catch(() => {});

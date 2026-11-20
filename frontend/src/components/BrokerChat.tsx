@@ -1266,21 +1266,38 @@ export default function BrokerChat({
                           </div>
 
                           <div className="mt-2.5 space-y-1.5">
-                            {msg.pre_trade.devil_checks.map((chk, cIdx) => (
-                              <div
-                                key={cIdx}
-                                className={`rounded-lg px-2.5 py-1.5 text-xs leading-relaxed ${
-                                  chk.tone === "warn"
-                                    ? "border border-amber-500/25 bg-amber-500/10 text-amber-900 dark:text-amber-200"
-                                    : chk.tone === "good"
-                                      ? "border border-emerald-500/25 bg-emerald-500/10 text-emerald-900 dark:text-emerald-200"
-                                      : "border border-slate-200/70 dark:border-white/8 bg-slate-100/70 dark:bg-white/[0.03] text-slate-700 dark:text-slate-300"
-                                }`}
-                              >
-                                <span className="font-bold">{chk.label}: </span>
-                                <span>{chk.text}</span>
-                              </div>
-                            ))}
+                            {msg.pre_trade.devil_checks.map((chk, cIdx) => {
+                              // Localize embedded USD numbers in DCF/Stop checks to active display currency
+                              let displayText = chk.text;
+                              if (chk.label === "DCF-Bewertung" && msg.pre_trade) {
+                                const sp = formatPrice(msg.pre_trade.spot_price, undefined, "USD");
+                                const fv = msg.pre_trade.dcf_fair_value != null ? formatPrice(msg.pre_trade.dcf_fair_value, undefined, "USD") : "n/a";
+                                const up = msg.pre_trade.dcf_upside_pct ?? 0;
+                                displayText =
+                                  up >= 15
+                                    ? `Kurs (${sp}) liegt unter DCF Fair Value (${fv}) · ${up >= 0 ? "+" : ""}${up.toFixed(1)}% Bewertungspuffer.`
+                                    : up >= -5
+                                      ? `Kurs (${sp}) nahe am DCF Fair Value (${fv}, ${up >= 0 ? "+" : ""}${up.toFixed(1)}%). Einstieg in Tranchen bevorzugen.`
+                                      : `Kurs (${sp}) liegt ${Math.abs(up).toFixed(1)}% über DCF Fair Value (${fv}). Keine Sicherheitsmarge.`;
+                              } else if (chk.label === "Volatilität & Stop" && msg.pre_trade) {
+                                displayText = `Jahres-Vola ${msg.pre_trade.annual_vol_pct.toFixed(1)}% · Technischer Stop bei ${formatPrice(msg.pre_trade.stop_loss_price, undefined, "USD")} (-${msg.pre_trade.stop_distance_pct.toFixed(1)}%).`;
+                              }
+                              return (
+                                <div
+                                  key={cIdx}
+                                  className={`rounded-lg px-2.5 py-1.5 text-xs leading-relaxed ${
+                                    chk.tone === "warn"
+                                      ? "border border-amber-500/25 bg-amber-500/10 text-amber-900 dark:text-amber-200"
+                                      : chk.tone === "good"
+                                        ? "border border-emerald-500/25 bg-emerald-500/10 text-emerald-900 dark:text-emerald-200"
+                                        : "border border-slate-200/70 dark:border-white/8 bg-slate-100/70 dark:bg-white/[0.03] text-slate-700 dark:text-slate-300"
+                                  }`}
+                                >
+                                  <span className="font-bold">{chk.label}: </span>
+                                  <span>{displayText}</span>
+                                </div>
+                              );
+                            })}
                           </div>
                         </div>
                       ) : null}
@@ -1311,7 +1328,13 @@ export default function BrokerChat({
                                 ) : (
                                   <ArrowUpRight size={13} className="text-slate-400 dark:text-slate-300" />
                                 )}
-                                <span>{isAlertCreated ? "Kursalarm aktiviert" : act.label}</span>
+                                <span>
+                                  {isAlertCreated
+                                    ? "Kursalarm aktiviert"
+                                    : act.type === "create_alert" && act.ticker && act.target_price
+                                      ? `Alarm ${act.ticker} > ${formatPrice(act.target_price, undefined, "USD")}`
+                                      : act.label}
+                                </span>
                               </button>
                             );
                           })}

@@ -88,6 +88,164 @@ interface BrokerChatProps {
   setIsOpen?: (open: boolean) => void;
 }
 
+const normalizeGermanText = (raw: string): string =>
+  raw
+    .replace(/\bErklaerung\b/g, "Erklärung")
+    .replace(/\berklaeren\b/g, "erklären")
+    .replace(/\bErklaere\b/g, "Erkläre")
+    .replace(/\bNaechste\b/g, "Nächste")
+    .replace(/\bnaechste\b/g, "nächste")
+    .replace(/\bnaechsten\b/g, "nächsten")
+    .replace(/\bpruefen\b/g, "prüfen")
+    .replace(/\bPruefe\b/g, "Prüfe")
+    .replace(/\bgeprueft\b/g, "geprüft")
+    .replace(/\boeffnen\b/g, "öffnen")
+    .replace(/\bgroesstes\b/g, "größtes")
+    .replace(/\bgroesste\b/g, "größte")
+    .replace(/\bGroesse\b/g, "Größe")
+    .replace(/\bPositionsgroesse\b/g, "Positionsgröße")
+    .replace(/\bfuer\b/g, "für")
+    .replace(/\bFuer\b/g, "Für")
+    .replace(/\bueber\b/g, "über")
+    .replace(/\bUeber\b/g, "Über")
+    .replace(/\bhoeher\b/g, "höher")
+    .replace(/\bErhoehte\b/g, "Erhöhte")
+    .replace(/\bbestaetigen\b/g, "bestätigen")
+    .replace(/\bbestaetigt\b/g, "bestätigt")
+    .replace(/\bbestaetigtem\b/g, "bestätigtem")
+    .replace(/\bbestaetigten\b/g, "bestätigten")
+    .replace(/\bBestaetigung\b/g, "Bestätigung")
+    .replace(/\bDatenluecken\b/g, "Datenlücken")
+    .replace(/\bDatenluecke\b/g, "Datenlücke")
+    .replace(/\bLuecke\b/g, "Lücke")
+    .replace(/\bduenn\b/g, "dünn")
+    .replace(/\bgefaehrdet\b/g, "gefährdet")
+    .replace(/\bschwaechste\b/g, "schwächste")
+    .replace(/\bSchwaechste\b/g, "Schwächste")
+    .replace(/\bstaerksten\b/g, "stärksten")
+    .replace(/\bSektorstaerke\b/g, "Sektorstärke")
+    .replace(/\bStaerke\b/g, "Stärke")
+    .replace(/\bSchwaeche\b/g, "Schwäche")
+    .replace(/\bFuehre\b/g, "Führe");
+
+function StructuredOracleText({
+  content,
+  hasRichCards,
+}: {
+  content: string;
+  hasRichCards: boolean;
+}) {
+  const clean = normalizeGermanText(content || "");
+  const lines = clean
+    .split("\n")
+    .map((l) => l.trim())
+    .filter(Boolean);
+
+  let thesis = "";
+  let explanation = "";
+  let risk = "";
+  let trigger = "";
+  let invalidation = "";
+  const extraBullets: string[] = [];
+
+  for (const line of lines) {
+    if (line.startsWith("These:")) {
+      thesis = line.replace(/^These:\s*/i, "");
+    } else if (line.startsWith("Erklärung:")) {
+      explanation = line.replace(/^Erklärung:\s*/i, "");
+    } else if (line.startsWith("Risiko:")) {
+      risk = line.replace(/^Risiko:\s*/i, "");
+    } else if (line.startsWith("Trigger:")) {
+      trigger = line.replace(/^Trigger:\s*/i, "");
+    } else if (line.startsWith("Invalidierung:")) {
+      invalidation = line.replace(/^Invalidierung:\s*/i, "");
+    } else if (
+      line.startsWith("Beobachtbare Levels:") ||
+      line.startsWith("Nächste Schritte:") ||
+      line.startsWith("App-Aktionen:") ||
+      line.startsWith("Head-to-Head Vergleich") ||
+      line.startsWith("Pre-Trade Devil") ||
+      line.startsWith("Dossier:")
+    ) {
+      // skip raw section headers when rendering structured view
+      continue;
+    } else if (line.startsWith("- ") || /^\d+\.\s/.test(line)) {
+      extraBullets.push(line.replace(/^-\s*/, ""));
+    } else if (!thesis) {
+      thesis = line;
+    } else {
+      extraBullets.push(line);
+    }
+  }
+
+  if (!thesis && !explanation && !trigger) {
+    return <div className="text-[13px] leading-relaxed text-slate-800 dark:text-slate-200">{clean}</div>;
+  }
+
+  return (
+    <div className="space-y-2.5 text-left">
+      {thesis ? (
+        <p className="text-[13px] font-semibold leading-snug text-slate-900 dark:text-white">
+          {thesis}
+        </p>
+      ) : null}
+      {explanation ? (
+        <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+          {explanation}
+        </p>
+      ) : null}
+      {(trigger || invalidation) ? (
+        <div className="grid gap-1.5 rounded-xl border border-slate-200/80 bg-slate-100/70 p-2.5 text-xs dark:border-white/10 dark:bg-white/[0.04]">
+          {trigger ? (
+            <div className="leading-snug">
+              <span className="font-semibold text-emerald-700 dark:text-emerald-400">Trigger: </span>
+              <span className="text-slate-700 dark:text-slate-200">{trigger}</span>
+            </div>
+          ) : null}
+          {invalidation ? (
+            <div className="leading-snug">
+              <span className="font-semibold text-rose-600 dark:text-rose-400">Invalidierung: </span>
+              <span className="text-slate-700 dark:text-slate-200">{invalidation}</span>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+      {risk ? (
+        <div className="rounded-lg border border-slate-200/70 bg-slate-50/80 px-2.5 py-1.5 text-[11px] leading-relaxed text-slate-600 dark:border-white/8 dark:bg-white/[0.03] dark:text-slate-300">
+          <span className="font-semibold text-slate-800 dark:text-slate-100">Kontext & Risiko: </span>
+          {risk}
+        </div>
+      ) : null}
+      {extraBullets.length > 0 ? (
+        hasRichCards ? (
+          <details className="rounded-lg border border-slate-200/70 bg-slate-50/60 px-2.5 py-1.5 text-xs dark:border-white/8 dark:bg-white/[0.02]">
+            <summary className="cursor-pointer list-none font-medium text-slate-600 dark:text-slate-300">
+              Weitere Details & Levels anzeigen ({extraBullets.length}) ▾
+            </summary>
+            <ul className="mt-2 space-y-1 border-t border-slate-200/60 pt-2 text-[11px] leading-relaxed text-slate-600 dark:border-white/8 dark:text-slate-300">
+              {extraBullets.slice(0, 8).map((item, idx) => (
+                <li key={idx} className="flex gap-1.5">
+                  <span className="text-slate-400">•</span>
+                  <span>{item}</span>
+                </li>
+              ))}
+            </ul>
+          </details>
+        ) : (
+          <ul className="space-y-1 pt-0.5 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+            {extraBullets.slice(0, 6).map((item, idx) => (
+              <li key={idx} className="flex gap-1.5">
+                <span className="text-slate-400">•</span>
+                <span>{item}</span>
+              </li>
+            ))}
+          </ul>
+        )
+      ) : null}
+    </div>
+  );
+}
+
 export default function BrokerChat({
   currentTicker,
   activeTab,
@@ -739,26 +897,23 @@ export default function BrokerChat({
         ) : (
           <>
             {/* Compact 1-line collapsible Context & Guide Header */}
-            <div className="rounded-xl border border-black/8 dark:border-white/10 bg-white/76 dark:bg-white/5 px-3.5 py-2.5">
-              <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="rounded-xl border border-slate-200/90 dark:border-white/10 bg-slate-100/70 dark:bg-white/[0.04] px-3 py-2">
+              <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2 min-w-0">
                   <span className="h-2 w-2 shrink-0 rounded-full bg-emerald-500" />
-                  <span className="truncate text-xs font-extrabold text-slate-900 dark:text-white">
+                  <span className="truncate text-xs font-bold text-slate-900 dark:text-white">
                     {contextLabel}
                   </span>
-                  <span className="rounded-md border border-black/8 dark:border-white/10 bg-black/[0.03] dark:bg-white/10 px-2 py-0.5 text-[10px] font-semibold text-slate-500 dark:text-slate-300">
+                  <span className="rounded-md border border-slate-200 dark:border-white/10 bg-slate-200/60 dark:bg-white/[0.07] px-2 py-0.5 text-[11px] font-medium text-slate-600 dark:text-slate-300">
                     {tabName}
                   </span>
-                  <span className="hidden sm:inline-block rounded-full border border-emerald-500/20 bg-emerald-500/10 px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-300">
-                    {dataReadiness}
-                  </span>
                 </div>
-                <div className="flex items-center gap-1.5">
+                <div className="flex items-center gap-1.5 shrink-0">
                   <button
                     type="button"
                     onClick={() => void submitMessage(tabGuide.prompt)}
                     disabled={loading}
-                    className="rounded-lg border border-black/10 bg-white/80 dark:border-white/10 dark:bg-white/10 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-700 dark:text-slate-200 transition-colors hover:bg-black hover:text-white dark:hover:bg-white dark:hover:text-black disabled:opacity-50"
+                    className="inline-flex h-7 items-center rounded-lg border border-slate-200/90 bg-slate-100 px-2.5 text-[11px] font-medium text-slate-700 transition-colors hover:bg-slate-200/80 dark:border-white/12 dark:bg-white/[0.07] dark:text-slate-200 dark:hover:bg-white/[0.14] disabled:opacity-45"
                   >
                     Seite erklären
                   </button>
@@ -766,24 +921,24 @@ export default function BrokerChat({
                     type="button"
                     onClick={() => setShowContextDetails((v) => !v)}
                     aria-expanded={showContextDetails}
-                    className="inline-flex items-center gap-1 rounded-lg border border-black/8 dark:border-white/10 bg-black/[0.03] dark:bg-white/5 px-2 py-1 text-[10px] font-bold text-slate-600 dark:text-slate-300 hover:bg-black/10 dark:hover:bg-white/15"
+                    className="inline-flex h-7 items-center gap-1 rounded-lg border border-slate-200/90 bg-slate-100 px-2.5 text-[11px] font-medium text-slate-600 transition-colors hover:bg-slate-200/80 dark:border-white/12 dark:bg-white/[0.05] dark:text-slate-300 dark:hover:bg-white/[0.12]"
                   >
-                    <span>{showContextDetails ? "Kontext ausblenden" : "Kontext & Plan"}</span>
+                    <span>{showContextDetails ? "Schließen" : "Plan"}</span>
                     {showContextDetails ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
                   </button>
                 </div>
               </div>
 
               {showContextDetails ? (
-                <div className="mt-3 space-y-2.5 border-t border-black/8 dark:border-white/10 pt-2.5">
-                  <div className="rounded-lg border border-black/8 dark:border-white/10 bg-black/[0.02] dark:bg-white/5 px-3 py-2 text-xs leading-5 text-slate-700 dark:text-slate-300">
-                    {assistantFocus}
+                <div className="mt-2.5 space-y-2 border-t border-slate-200/80 dark:border-white/10 pt-2.5">
+                  <div className="rounded-lg border border-slate-200/70 dark:border-white/10 bg-slate-50 dark:bg-white/[0.03] px-3 py-2 text-xs leading-relaxed text-slate-700 dark:text-slate-300">
+                    {normalizeGermanText(assistantFocus)}
                   </div>
                   <div className="flex flex-wrap gap-1.5">
                     {contextReadout.map((item) => (
                       <span
                         key={String(item)}
-                        className="rounded-full border border-black/8 dark:border-white/10 bg-white/82 dark:bg-white/10 px-2.5 py-0.5 text-[10px] font-semibold text-slate-500 dark:text-slate-300"
+                        className="rounded-md border border-slate-200/80 dark:border-white/10 bg-slate-100 dark:bg-white/[0.06] px-2 py-0.5 text-[11px] font-medium text-slate-600 dark:text-slate-300"
                       >
                         {item}
                       </span>
@@ -793,12 +948,12 @@ export default function BrokerChat({
                     {tabGuide.steps.map((step, index) => (
                       <div
                         key={step}
-                        className="flex gap-2 rounded-lg border border-black/6 dark:border-white/10 bg-white/62 dark:bg-white/5 px-2.5 py-1.5 text-xs leading-4 text-slate-600 dark:text-slate-300"
+                        className="flex items-start gap-2 rounded-lg border border-slate-200/60 dark:border-white/8 bg-slate-50/70 dark:bg-white/[0.03] px-2.5 py-1.5 text-xs leading-snug text-slate-600 dark:text-slate-300"
                       >
-                        <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-[#1d1d1f] dark:bg-white text-[9px] font-bold text-white dark:text-slate-950">
+                        <span className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-slate-800 dark:bg-white/15 text-[10px] font-bold text-white dark:text-slate-100">
                           {index + 1}
                         </span>
-                        <span>{step}</span>
+                        <span>{normalizeGermanText(step)}</span>
                       </div>
                     ))}
                   </div>
@@ -806,28 +961,31 @@ export default function BrokerChat({
               ) : null}
             </div>
 
-            {/* Co-Pilot Quick Tools: Pre-Trade Devil's Advocate & Head-to-Head Battle */}
-            <div className="rounded-[1.2rem] border border-black/8 dark:border-white/10 bg-white/76 dark:bg-white/5 p-3.5 space-y-2.5">
+            {/* Co-Pilot Quick Tools: Full-width clean rows so buttons & inputs never cramp */}
+            <div className="rounded-xl border border-slate-200/90 dark:border-white/10 bg-slate-100/70 dark:bg-white/[0.04] p-3 space-y-2">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-[10px] font-extrabold uppercase tracking-[0.16em] text-slate-500 dark:text-slate-400">
+                <span className="text-[11px] font-bold text-slate-700 dark:text-slate-200">
                   Co-Pilot Direkt-Tools · {focusSymbol}
                 </span>
-                <span className="rounded-full bg-emerald-500/10 px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-300">
-                  Quant + Live-DCF
+                <span className="rounded-md border border-emerald-500/25 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">
+                  Live-DCF & Risiko
                 </span>
               </div>
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                <div className="flex items-center gap-1.5 rounded-xl border border-black/8 dark:border-white/10 bg-white/90 dark:bg-black/20 p-1.5">
-                  <input
-                    type="number"
-                    min={100}
-                    step={500}
-                    value={tradeCheckAmount}
-                    onChange={(e) => setTradeCheckAmount(e.target.value)}
-                    aria-label="Geplanter Einsatz für Pre-Trade Check"
-                    className="w-20 rounded-lg border border-black/8 dark:border-white/10 bg-transparent px-2 py-1 text-xs font-bold tabular-nums text-slate-900 dark:text-white focus:outline-none"
-                  />
-                  <span className="text-[10px] font-bold text-slate-400">{currencySymbol}</span>
+              <div className="grid grid-cols-1 gap-2">
+                <div className="flex items-center justify-between gap-2 rounded-lg border border-slate-200/90 dark:border-white/10 bg-slate-50/90 dark:bg-black/25 px-2.5 py-1.5">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <span className="text-xs font-medium text-slate-500 dark:text-slate-400">Einsatz:</span>
+                    <input
+                      type="number"
+                      min={100}
+                      step={500}
+                      value={tradeCheckAmount}
+                      onChange={(e) => setTradeCheckAmount(e.target.value)}
+                      aria-label="Geplanter Einsatz für Pre-Trade Check"
+                      className="w-20 rounded-md border border-slate-300/80 dark:border-white/15 bg-transparent px-2 py-1 text-xs font-semibold tabular-nums text-slate-900 dark:text-white focus:outline-none"
+                    />
+                    <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">{currencySymbol}</span>
+                  </div>
                   <button
                     type="button"
                     disabled={loading}
@@ -836,23 +994,27 @@ export default function BrokerChat({
                         `Pre-Trade Check für ${focusSymbol}: Prüfe ${tradeCheckAmount || "2500"} ${currencySymbol} Einstieg, DCF-Sicherheitsmarge, Stop-Loss und Depot-Klumpenrisiko.`,
                       )
                     }
-                    className="ml-auto inline-flex items-center gap-1 rounded-lg bg-[#1d1d1f] dark:bg-white px-2.5 py-1.5 text-[10px] font-extrabold uppercase tracking-wider text-white dark:text-slate-950 transition-opacity hover:opacity-90 disabled:opacity-50"
+                    className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-emerald-500/30 bg-emerald-500/15 px-3 text-xs font-semibold text-emerald-800 transition-colors hover:bg-emerald-500/25 dark:border-emerald-500/35 dark:bg-emerald-500/20 dark:text-emerald-200 dark:hover:bg-emerald-500/30 disabled:opacity-45"
                   >
-                    <ShieldAlert size={11} />
-                    Trade-Check
+                    <ShieldAlert size={13} />
+                    <span>Trade-Check</span>
                   </button>
                 </div>
-                <div className="flex items-center gap-1.5 rounded-xl border border-black/8 dark:border-white/10 bg-white/90 dark:bg-black/20 p-1.5">
-                  <span className="px-1.5 text-[11px] font-extrabold text-slate-700 dark:text-slate-200">{focusSymbol}</span>
-                  <span className="text-[10px] font-bold text-slate-400">vs.</span>
-                  <input
-                    type="text"
-                    value={compareRightTicker}
-                    onChange={(e) => setCompareRightTicker(e.target.value.toUpperCase())}
-                    aria-label="Vergleichs-Ticker für Head-to-Head Battle"
-                    placeholder="MSFT"
-                    className="w-16 rounded-lg border border-black/8 dark:border-white/10 bg-transparent px-2 py-1 text-xs font-bold uppercase text-slate-900 dark:text-white focus:outline-none"
-                  />
+
+                <div className="flex items-center justify-between gap-2 rounded-lg border border-slate-200/90 dark:border-white/10 bg-slate-50/90 dark:bg-black/25 px-2.5 py-1.5">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <span className="text-xs font-medium text-slate-500 dark:text-slate-400">Duell:</span>
+                    <span className="text-xs font-bold text-slate-800 dark:text-white">{focusSymbol}</span>
+                    <span className="text-xs text-slate-400">vs.</span>
+                    <input
+                      type="text"
+                      value={compareRightTicker}
+                      onChange={(e) => setCompareRightTicker(e.target.value.toUpperCase())}
+                      aria-label="Vergleichs-Ticker für Head-to-Head Battle"
+                      placeholder="MSFT"
+                      className="w-16 rounded-md border border-slate-300/80 dark:border-white/15 bg-transparent px-2 py-1 text-xs font-semibold uppercase text-slate-900 dark:text-white focus:outline-none"
+                    />
+                  </div>
                   <button
                     type="button"
                     disabled={loading || !compareRightTicker.trim()}
@@ -861,257 +1023,305 @@ export default function BrokerChat({
                         `Vergleiche ${focusSymbol} vs ${compareRightTicker.trim().toUpperCase()} im Head-to-Head Battle nach Score, Owner-Earnings-DCF, KGV und Risiko.`,
                       )
                     }
-                    className="ml-auto inline-flex items-center gap-1 rounded-lg bg-[#1d1d1f] dark:bg-white px-2.5 py-1.5 text-[10px] font-extrabold uppercase tracking-wider text-white dark:text-slate-950 transition-opacity hover:opacity-90 disabled:opacity-50"
+                    className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-slate-300/90 bg-slate-200/75 px-3 text-xs font-semibold text-slate-800 transition-colors hover:bg-slate-300/80 dark:border-white/15 dark:bg-white/[0.10] dark:text-slate-100 dark:hover:bg-white/[0.18] disabled:opacity-45"
                   >
-                    <Scale size={11} />
-                    Battle
+                    <Scale size={13} />
+                    <span>Battle starten</span>
                   </button>
                 </div>
               </div>
             </div>
 
-            {messages.map((msg, i) => (
-              <div
-                key={i}
-                className={`flex ${msg.role === "user" ? "justify-end" : "justify-start"}`}
-              >
+            {messages.map((msg, i) => {
+              const hasRichCards = Boolean(
+                msg.role === "oracle" && ((msg.comparison && msg.comparison.items?.length >= 2) || msg.pre_trade),
+              );
+              return (
                 <div
-                  className={`flex max-w-[94%] gap-3 ${msg.role === "user" ? "flex-row-reverse" : "w-full"}`}
+                  key={i}
+                  className={`flex ${msg.role === "user" ? "justify-end" : "justify-start"}`}
                 >
                   <div
-                    className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border ${
-                      msg.role === "user"
-                        ? "border-black/10 bg-black/[0.04] text-slate-700 dark:border-white/10 dark:bg-white/10 dark:text-slate-200"
-                        : "border-black/10 bg-[#1d1d1f] text-white dark:border-white/10 dark:bg-white dark:text-black"
-                    }`}
+                    className={`flex max-w-full gap-2.5 ${msg.role === "user" ? "flex-row-reverse" : "w-full"}`}
                   >
-                    {msg.role === "user" ? (
-                      <User size={16} />
-                    ) : (
-                      <Bot size={16} />
-                    )}
-                  </div>
-                  <div className="min-w-0 flex-1 space-y-2.5">
                     <div
-                      className={`whitespace-pre-line rounded-2xl border p-4 text-sm leading-relaxed ${
+                      className={`mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border ${
                         msg.role === "user"
-                          ? "border-black/10 bg-black/[0.04] text-slate-900 dark:border-white/10 dark:bg-white/10 dark:text-white"
-                          : "border-black/8 bg-white/85 text-slate-800 dark:border-white/10 dark:bg-white/5 dark:text-slate-200"
+                          ? "border-slate-200 bg-slate-100 text-slate-700 dark:border-white/12 dark:bg-white/10 dark:text-slate-200"
+                          : "border-emerald-500/30 bg-emerald-500/15 text-emerald-700 dark:border-emerald-500/35 dark:bg-emerald-500/20 dark:text-emerald-300"
                       }`}
                     >
-                      {msg.role === "oracle" && msg.engine_mode ? (
-                        <div className="mb-2 flex items-center justify-between gap-2 border-b border-black/6 dark:border-white/10 pb-1.5">
-                          <span className="text-[9px] font-extrabold uppercase tracking-[0.16em] text-slate-400 dark:text-slate-500">
-                            {msg.engine_mode === "hybrid_llm" ? "Hybrid LLM + Live-Quant" : "Deterministische Quant-Engine"}
-                          </span>
-                          <span className="text-[9px] font-bold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
-                            Fakten-Grounding aktiv
-                          </span>
-                        </div>
-                      ) : null}
-                      {msg.content}
+                      {msg.role === "user" ? (
+                        <User size={14} />
+                      ) : (
+                        <Bot size={15} />
+                      )}
                     </div>
-
-                    {/* Upgrade 3: Head-to-Head Comparison Matrix Card */}
-                    {msg.role === "oracle" && msg.comparison && msg.comparison.items?.length >= 2 ? (
-                      <div className="rounded-2xl border border-black/10 dark:border-white/12 bg-white/95 dark:bg-[#14161b] p-3.5 shadow-sm">
-                        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-black/8 dark:border-white/10 pb-2.5">
-                          <div className="flex items-center gap-1.5">
-                            <Scale size={14} className="text-emerald-600 dark:text-emerald-400" />
-                            <span className="text-[10px] font-extrabold uppercase tracking-[0.16em] text-slate-700 dark:text-slate-200">
-                              Head-to-Head Matrix
+                    <div className="min-w-0 flex-1 space-y-2.5">
+                      <div
+                        className={`rounded-xl border p-3.5 text-[13px] leading-relaxed ${
+                          msg.role === "user"
+                            ? "border-slate-200 bg-slate-100/90 text-slate-900 dark:border-white/12 dark:bg-white/[0.08] dark:text-white"
+                            : "border-slate-200/90 bg-slate-50/90 text-slate-800 dark:border-white/10 dark:bg-white/[0.04] dark:text-slate-200"
+                        }`}
+                      >
+                        {msg.role === "oracle" && msg.engine_mode ? (
+                          <div className="mb-2 flex items-center justify-between gap-2 border-b border-slate-200/70 dark:border-white/10 pb-1.5">
+                            <span className="text-[10px] font-semibold text-slate-500 dark:text-slate-400">
+                              {msg.engine_mode === "hybrid_llm" ? "Hybrid LLM + Live-Quant" : "Quant-Engine"}
+                            </span>
+                            <span className="text-[10px] font-semibold text-emerald-600 dark:text-emerald-400">
+                              Live-Daten geprüft
                             </span>
                           </div>
-                          <span className="rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[10px] font-extrabold text-emerald-700 dark:text-emerald-300">
-                            Punktsieger: {msg.comparison.winner_symbol}
-                          </span>
-                        </div>
-                        <div className="mt-3 grid grid-cols-2 gap-2.5">
-                          {msg.comparison.items.slice(0, 2).map((item) => {
-                            const isWinner = item.symbol === msg.comparison?.winner_symbol;
+                        ) : null}
+                        {msg.role === "oracle" ? (
+                          <StructuredOracleText content={msg.content} hasRichCards={hasRichCards} />
+                        ) : (
+                          normalizeGermanText(msg.content)
+                        )}
+                      </div>
+
+                      {/* Upgrade 3: Head-to-Head Comparison Matrix (Clean 3-Column Institutional Table) */}
+                      {msg.role === "oracle" && msg.comparison && msg.comparison.items?.length >= 2 ? (
+                        <div className="rounded-xl border border-slate-200/90 dark:border-white/12 bg-slate-50/95 dark:bg-white/[0.04] p-3.5">
+                          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/80 dark:border-white/10 pb-2.5">
+                            <div className="flex items-center gap-1.5">
+                              <Scale size={14} className="text-emerald-600 dark:text-emerald-400" />
+                              <span className="text-xs font-bold text-slate-900 dark:text-white">
+                                Head-to-Head Vergleich
+                              </span>
+                            </div>
+                            <span className="rounded-md border border-emerald-500/30 bg-emerald-500/15 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
+                              Punktsieger: {msg.comparison.winner_symbol}
+                            </span>
+                          </div>
+
+                          {(() => {
+                            const [left, right] = msg.comparison.items.slice(0, 2);
+                            const rows = [
+                              {
+                                label: "Aktueller Kurs",
+                                leftVal: left.price != null ? formatPrice(left.price, undefined, "USD") : "n/a",
+                                rightVal: right.price != null ? formatPrice(right.price, undefined, "USD") : "n/a",
+                              },
+                              {
+                                label: "Analyse-Score",
+                                leftVal: `${left.score_100} / 100`,
+                                rightVal: `${right.score_100} / 100`,
+                                highlightWinner: true,
+                              },
+                              {
+                                label: "Technik / Fundament",
+                                leftVal: `${left.tech_100}% / ${left.fund_100}%`,
+                                rightVal: `${right.tech_100}% / ${right.fund_100}%`,
+                              },
+                              {
+                                label: "DCF Fair Value",
+                                leftVal: left.dcf_fair_value != null ? formatPrice(left.dcf_fair_value, undefined, "USD") : "n/a",
+                                rightVal: right.dcf_fair_value != null ? formatPrice(right.dcf_fair_value, undefined, "USD") : "n/a",
+                              },
+                              {
+                                label: "DCF-Potenzial",
+                                leftVal:
+                                  left.dcf_upside_pct != null
+                                    ? `${left.dcf_upside_pct >= 0 ? "+" : ""}${left.dcf_upside_pct.toFixed(1)}%`
+                                    : "n/a",
+                                rightVal:
+                                  right.dcf_upside_pct != null
+                                    ? `${right.dcf_upside_pct >= 0 ? "+" : ""}${right.dcf_upside_pct.toFixed(1)}%`
+                                    : "n/a",
+                                isPct: true,
+                                leftPos: (left.dcf_upside_pct ?? 0) >= 0,
+                                rightPos: (right.dcf_upside_pct ?? 0) >= 0,
+                              },
+                              {
+                                label: "KGV / Jahres-Vola",
+                                leftVal: `${left.pe_ratio != null ? `${left.pe_ratio.toFixed(1)}x` : "n/a"} · ${left.annual_vol_pct != null ? `${left.annual_vol_pct.toFixed(0)}%` : "n/a"}`,
+                                rightVal: `${right.pe_ratio != null ? `${right.pe_ratio.toFixed(1)}x` : "n/a"} · ${right.annual_vol_pct != null ? `${right.annual_vol_pct.toFixed(0)}%` : "n/a"}`,
+                              },
+                            ];
+
                             return (
-                              <div
-                                key={item.symbol}
-                                className={`rounded-xl border p-2.5 ${
-                                  isWinner
-                                    ? "border-emerald-500/35 bg-emerald-500/[0.04] dark:border-emerald-500/40 dark:bg-emerald-500/[0.08]"
-                                    : "border-black/8 bg-black/[0.015] dark:border-white/10 dark:bg-white/[0.03]"
-                                }`}
-                              >
-                                <div className="flex items-center justify-between gap-1">
-                                  <span className="text-xs font-black text-slate-900 dark:text-white">{item.symbol}</span>
-                                  <span className="text-xs font-bold tabular-nums text-slate-700 dark:text-slate-200">
-                                    {item.price != null ? formatPrice(item.price, undefined, "USD") : "n/a"}
-                                  </span>
+                              <div className="mt-2.5">
+                                <div className="grid grid-cols-[1.15fr_1fr_1fr] items-center border-b border-slate-200/70 dark:border-white/10 pb-1.5 text-xs font-bold">
+                                  <span className="text-slate-500 dark:text-slate-400">Kennzahl</span>
+                                  <span className="text-right text-slate-900 dark:text-white">{left.symbol}</span>
+                                  <span className="text-right text-slate-900 dark:text-white">{right.symbol}</span>
                                 </div>
-                                <div className="mt-2 space-y-1.5 text-[11px]">
-                                  <div className="flex items-center justify-between">
-                                    <span className="text-slate-500 dark:text-slate-400">Score</span>
-                                    <span className="font-extrabold tabular-nums text-slate-900 dark:text-white">
-                                      {item.score_100} / 100
-                                    </span>
-                                  </div>
-                                  <div className="flex items-center justify-between text-[10px]">
-                                    <span className="text-slate-400">Tech / Fund</span>
-                                    <span className="font-semibold tabular-nums text-slate-600 dark:text-slate-300">
-                                      {item.tech_100}% / {item.fund_100}%
-                                    </span>
-                                  </div>
-                                  <div className="flex items-center justify-between">
-                                    <span className="text-slate-500 dark:text-slate-400">DCF Fair Value</span>
-                                    <span className="font-bold tabular-nums text-slate-800 dark:text-slate-200">
-                                      {item.dcf_fair_value != null ? formatPrice(item.dcf_fair_value, undefined, "USD") : "n/a"}
-                                    </span>
-                                  </div>
-                                  <div className="flex items-center justify-between">
-                                    <span className="text-slate-500 dark:text-slate-400">DCF Potenzial</span>
-                                    <span
-                                      className={`font-extrabold tabular-nums ${
-                                        (item.dcf_upside_pct ?? 0) >= 0
-                                          ? "text-emerald-700 dark:text-emerald-400"
-                                          : "text-red-600 dark:text-red-400"
-                                      }`}
-                                    >
-                                      {item.dcf_upside_pct != null
-                                        ? `${item.dcf_upside_pct >= 0 ? "+" : ""}${item.dcf_upside_pct.toFixed(1)}%`
-                                        : "n/a"}
-                                    </span>
-                                  </div>
-                                  <div className="flex items-center justify-between">
-                                    <span className="text-slate-500 dark:text-slate-400">KGV / Vola</span>
-                                    <span className="font-semibold tabular-nums text-slate-700 dark:text-slate-300">
-                                      {item.pe_ratio != null ? `${item.pe_ratio.toFixed(1)}x` : "n/a"} ·{" "}
-                                      {item.annual_vol_pct != null ? `${item.annual_vol_pct.toFixed(0)}%` : "n/a"}
-                                    </span>
-                                  </div>
+                                <div className="divide-y divide-slate-200/60 dark:divide-white/8 text-xs">
+                                  {rows.map((r) => (
+                                    <div key={r.label} className="grid grid-cols-[1.15fr_1fr_1fr] items-center py-1.5">
+                                      <span className="text-slate-500 dark:text-slate-400">{r.label}</span>
+                                      <span
+                                        className={`text-right font-semibold tabular-nums ${
+                                          r.isPct
+                                            ? r.leftPos
+                                              ? "text-emerald-700 dark:text-emerald-400"
+                                              : "text-rose-600 dark:text-rose-400"
+                                            : "text-slate-900 dark:text-slate-100"
+                                        }`}
+                                      >
+                                        {r.leftVal}
+                                      </span>
+                                      <span
+                                        className={`text-right font-semibold tabular-nums ${
+                                          r.isPct
+                                            ? r.rightPos
+                                              ? "text-emerald-700 dark:text-emerald-400"
+                                              : "text-rose-600 dark:text-rose-400"
+                                            : "text-slate-900 dark:text-slate-100"
+                                        }`}
+                                      >
+                                        {r.rightVal}
+                                      </span>
+                                    </div>
+                                  ))}
                                 </div>
                                 {onAnalyzeTicker ? (
-                                  <button
-                                    type="button"
-                                    onClick={() => onAnalyzeTicker(item.symbol)}
-                                    className="mt-2.5 flex w-full items-center justify-center gap-1 rounded-lg border border-black/10 dark:border-white/15 bg-white dark:bg-white/10 py-1.5 text-[10px] font-extrabold uppercase tracking-wider text-slate-800 dark:text-white hover:bg-black/5 dark:hover:bg-white/20"
-                                  >
-                                    <span>{item.symbol} öffnen</span>
-                                    <ArrowUpRight size={11} />
-                                  </button>
+                                  <div className="mt-3 grid grid-cols-2 gap-2">
+                                    {[left, right].map((item) => (
+                                      <button
+                                        key={item.symbol}
+                                        type="button"
+                                        onClick={() => onAnalyzeTicker(item.symbol)}
+                                        className="inline-flex h-8 items-center justify-center gap-1.5 rounded-lg border border-slate-200/90 bg-slate-100 px-3 text-xs font-semibold text-slate-800 transition-colors hover:bg-slate-200/80 dark:border-white/15 dark:bg-white/[0.08] dark:text-slate-100 dark:hover:bg-white/[0.15]"
+                                      >
+                                        <span>{item.symbol} öffnen</span>
+                                        <ArrowUpRight size={13} />
+                                      </button>
+                                    ))}
+                                  </div>
                                 ) : null}
                               </div>
                             );
-                          })}
+                          })()}
+                          <p className="mt-2.5 border-t border-slate-200/70 dark:border-white/10 pt-2 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+                            {msg.comparison.winner_reason}
+                          </p>
                         </div>
-                        <p className="mt-2.5 text-[11px] font-medium leading-4 text-slate-600 dark:text-slate-300">
-                          {msg.comparison.winner_reason}
-                        </p>
-                      </div>
-                    ) : null}
+                      ) : null}
 
-                    {/* Upgrade 2: Pre-Trade Devil's Advocate & Position Sizing Card */}
-                    {msg.role === "oracle" && msg.pre_trade ? (
-                      <div className="rounded-2xl border border-black/10 dark:border-white/12 bg-white/95 dark:bg-[#14161b] p-3.5 shadow-sm">
-                        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-black/8 dark:border-white/10 pb-2">
-                          <div className="flex items-center gap-1.5">
-                            <ShieldAlert size={14} className="text-amber-600 dark:text-amber-400" />
-                            <span className="text-[10px] font-extrabold uppercase tracking-[0.15em] text-slate-700 dark:text-slate-200">
-                              Pre-Trade Devil&apos;s Advocate · {msg.pre_trade.symbol}
+                      {/* Upgrade 2: Pre-Trade Devil's Advocate & Position Sizing Card (2x2 KPI Grid) */}
+                      {msg.role === "oracle" && msg.pre_trade ? (
+                        <div className="rounded-xl border border-slate-200/90 dark:border-white/12 bg-slate-50/95 dark:bg-white/[0.04] p-3.5">
+                          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/80 dark:border-white/10 pb-2.5">
+                            <div className="flex items-center gap-1.5">
+                              <ShieldAlert size={14} className="text-amber-600 dark:text-amber-400" />
+                              <span className="text-xs font-bold text-slate-900 dark:text-white">
+                                Pre-Trade Risiko-Check · {msg.pre_trade.symbol}
+                              </span>
+                            </div>
+                            <span className="rounded-md border border-slate-300/80 dark:border-white/15 bg-slate-200/70 dark:bg-white/[0.08] px-2 py-0.5 text-[11px] font-semibold text-slate-800 dark:text-slate-200">
+                              {msg.pre_trade.status_badge}
                             </span>
                           </div>
-                          <span className="rounded-full border border-black/10 dark:border-white/15 bg-black/[0.03] dark:bg-white/10 px-2 py-0.5 text-[9px] font-extrabold uppercase tracking-wider text-slate-700 dark:text-slate-200">
-                            {msg.pre_trade.status_badge}
-                          </span>
-                        </div>
-                        <div className="mt-2.5 grid grid-cols-3 gap-2 text-center">
-                          <div className="rounded-xl border border-black/6 dark:border-white/10 bg-black/[0.02] dark:bg-white/[0.03] p-2">
-                            <div className="text-[9px] font-bold uppercase text-slate-400">Spot / DCF</div>
-                            <div className="mt-0.5 text-xs font-black tabular-nums text-slate-900 dark:text-white">
-                              {formatPrice(msg.pre_trade.spot_price, undefined, "USD")}
-                            </div>
-                            <div className="text-[10px] font-semibold tabular-nums text-slate-500 dark:text-slate-400">
-                              DCF: {msg.pre_trade.dcf_fair_value != null ? formatPrice(msg.pre_trade.dcf_fair_value, undefined, "USD") : "n/a"}
-                            </div>
-                          </div>
-                          <div className="rounded-xl border border-red-500/20 bg-red-500/[0.04] p-2">
-                            <div className="text-[9px] font-bold uppercase text-red-600 dark:text-red-400">ATR Stop-Loss</div>
-                            <div className="mt-0.5 text-xs font-black tabular-nums text-red-700 dark:text-red-300">
-                              {formatPrice(msg.pre_trade.stop_loss_price, undefined, "USD")}
-                            </div>
-                            <div className="text-[10px] font-semibold tabular-nums text-red-600/80 dark:text-red-400/80">
-                              -{msg.pre_trade.stop_distance_pct.toFixed(1)}% · Risiko {formatPrice(msg.pre_trade.risk_at_stop, undefined, "USD")}
-                            </div>
-                          </div>
-                          <div className="rounded-xl border border-emerald-500/20 bg-emerald-500/[0.04] p-2">
-                            <div className="text-[9px] font-bold uppercase text-emerald-700 dark:text-emerald-400">Ziel 1 / Ziel 2</div>
-                            <div className="mt-0.5 text-xs font-black tabular-nums text-emerald-700 dark:text-emerald-300">
-                              {formatPrice(msg.pre_trade.target_1_price, undefined, "USD")}
-                            </div>
-                            <div className="text-[10px] font-semibold tabular-nums text-emerald-600/80 dark:text-emerald-400/80">
-                              2.5R: {formatPrice(msg.pre_trade.target_2_price, undefined, "USD")}
-                            </div>
-                          </div>
-                        </div>
-                        <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-black/6 dark:border-white/10 bg-black/[0.02] dark:bg-white/[0.03] px-3 py-1.5 text-[11px]">
-                          <span className="text-slate-500 dark:text-slate-400">
-                            1%-Depot-Risiko-Positionsgröße:
-                          </span>
-                          <span className="font-extrabold tabular-nums text-slate-900 dark:text-white">
-                            {formatPrice(msg.pre_trade.one_pct_risk_position, undefined, "USD")} · Depot-Anteil danach {msg.pre_trade.new_weight_pct.toFixed(1)}%
-                          </span>
-                        </div>
-                        <div className="mt-2 space-y-1">
-                          {msg.pre_trade.devil_checks.map((chk, cIdx) => (
-                            <div
-                              key={cIdx}
-                              className={`flex items-start gap-2 rounded-lg px-2.5 py-1.5 text-[11px] leading-4 ${
-                                chk.tone === "warn"
-                                  ? "bg-amber-500/10 text-amber-900 dark:text-amber-200"
-                                  : chk.tone === "good"
-                                    ? "bg-emerald-500/10 text-emerald-900 dark:text-emerald-200"
-                                    : "bg-black/[0.03] dark:bg-white/[0.04] text-slate-700 dark:text-slate-300"
-                              }`}
-                            >
-                              <span className="font-extrabold uppercase tracking-wider shrink-0">{chk.label}:</span>
-                              <span>{chk.text}</span>
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                    ) : null}
 
-                    {/* Upgrade 1: Interactive Click-to-Execute Action Cards */}
-                    {msg.role === "oracle" && msg.actions && msg.actions.length > 0 ? (
-                      <div className="flex flex-wrap gap-1.5 pt-0.5">
-                        {msg.actions.map((act) => {
-                          const isAlertCreated = createdAlerts[act.id];
-                          return (
-                            <button
-                              key={act.id}
-                              type="button"
-                              disabled={loading || isAlertCreated}
-                              onClick={() => void handleInteractiveAction(act)}
-                              className={`group inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-left text-[11px] font-bold transition-all ${
-                                isAlertCreated
-                                  ? "border-emerald-500/30 bg-emerald-500/15 text-emerald-800 dark:text-emerald-300"
-                                  : "border-black/10 dark:border-white/12 bg-white/90 dark:bg-white/10 text-slate-800 dark:text-slate-100 hover:border-black/25 dark:hover:border-white/25 hover:bg-black/[0.04] dark:hover:bg-white/15"
-                              }`}
-                            >
-                              {act.type === "create_alert" ? (
-                                isAlertCreated ? (
-                                  <CheckCircle2 size={12} className="text-emerald-600 dark:text-emerald-400" />
+                          <div className="mt-2.5 grid grid-cols-2 gap-2">
+                            <div className="rounded-lg border border-slate-200/80 dark:border-white/10 bg-slate-100/70 dark:bg-white/[0.03] p-2.5">
+                              <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">Spot-Kurs / DCF Fair Value</div>
+                              <div className="mt-1 text-sm font-bold tabular-nums text-slate-900 dark:text-white">
+                                {formatPrice(msg.pre_trade.spot_price, undefined, "USD")}
+                              </div>
+                              <div className="mt-0.5 text-[11px] font-medium tabular-nums text-slate-500 dark:text-slate-400">
+                                DCF: {msg.pre_trade.dcf_fair_value != null ? formatPrice(msg.pre_trade.dcf_fair_value, undefined, "USD") : "n/a"}
+                              </div>
+                            </div>
+
+                            <div className="rounded-lg border border-rose-500/25 bg-rose-500/[0.06] p-2.5">
+                              <div className="text-[11px] font-medium text-rose-700 dark:text-rose-300">
+                                ATR Stop-Loss (-{msg.pre_trade.stop_distance_pct.toFixed(1)}%)
+                              </div>
+                              <div className="mt-1 text-sm font-bold tabular-nums text-rose-700 dark:text-rose-300">
+                                {formatPrice(msg.pre_trade.stop_loss_price, undefined, "USD")}
+                              </div>
+                              <div className="mt-0.5 text-[11px] font-medium tabular-nums text-rose-600/90 dark:text-rose-300/80">
+                                Risiko am Stop: {formatPrice(msg.pre_trade.risk_at_stop, undefined, "USD")}
+                              </div>
+                            </div>
+
+                            <div className="rounded-lg border border-emerald-500/25 bg-emerald-500/[0.06] p-2.5">
+                              <div className="text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
+                                Take-Profit Ziele (1.5R / 2.5R)
+                              </div>
+                              <div className="mt-1 text-sm font-bold tabular-nums text-emerald-700 dark:text-emerald-300">
+                                {formatPrice(msg.pre_trade.target_1_price, undefined, "USD")}
+                              </div>
+                              <div className="mt-0.5 text-[11px] font-medium tabular-nums text-emerald-600/90 dark:text-emerald-300/80">
+                                Ziel 2 (2.5R): {formatPrice(msg.pre_trade.target_2_price, undefined, "USD")}
+                              </div>
+                            </div>
+
+                            <div className="rounded-lg border border-slate-200/80 dark:border-white/10 bg-slate-100/70 dark:bg-white/[0.03] p-2.5">
+                              <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                                1%-Depot-Risiko-Größe
+                              </div>
+                              <div className="mt-1 text-sm font-bold tabular-nums text-slate-900 dark:text-white">
+                                {formatPrice(msg.pre_trade.one_pct_risk_position, undefined, "USD")}
+                              </div>
+                              <div className="mt-0.5 text-[11px] font-medium tabular-nums text-slate-500 dark:text-slate-400">
+                                Depot-Anteil danach: {msg.pre_trade.new_weight_pct.toFixed(1)}%
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="mt-2.5 space-y-1.5">
+                            {msg.pre_trade.devil_checks.map((chk, cIdx) => (
+                              <div
+                                key={cIdx}
+                                className={`rounded-lg px-2.5 py-1.5 text-xs leading-relaxed ${
+                                  chk.tone === "warn"
+                                    ? "border border-amber-500/25 bg-amber-500/10 text-amber-900 dark:text-amber-200"
+                                    : chk.tone === "good"
+                                      ? "border border-emerald-500/25 bg-emerald-500/10 text-emerald-900 dark:text-emerald-200"
+                                      : "border border-slate-200/70 dark:border-white/8 bg-slate-100/70 dark:bg-white/[0.03] text-slate-700 dark:text-slate-300"
+                                }`}
+                              >
+                                <span className="font-bold">{chk.label}: </span>
+                                <span>{chk.text}</span>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      ) : null}
+
+                      {/* Upgrade 1: Interactive Click-to-Execute Action Chips (Consistent h-8 Pills) */}
+                      {msg.role === "oracle" && msg.actions && msg.actions.length > 0 ? (
+                        <div className="flex flex-wrap gap-1.5 pt-0.5">
+                          {msg.actions.map((act) => {
+                            const isAlertCreated = createdAlerts[act.id];
+                            return (
+                              <button
+                                key={act.id}
+                                type="button"
+                                disabled={loading || isAlertCreated}
+                                onClick={() => void handleInteractiveAction(act)}
+                                className={`inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition-colors ${
+                                  isAlertCreated
+                                    ? "border-emerald-500/35 bg-emerald-500/15 text-emerald-800 dark:text-emerald-300"
+                                    : "border-slate-200/90 bg-slate-100/90 text-slate-700 hover:bg-slate-200/80 dark:border-white/12 dark:bg-white/[0.07] dark:text-slate-200 dark:hover:bg-white/[0.14]"
+                                }`}
+                              >
+                                {act.type === "create_alert" ? (
+                                  isAlertCreated ? (
+                                    <CheckCircle2 size={13} className="text-emerald-600 dark:text-emerald-400" />
+                                  ) : (
+                                    <Bell size={13} className="text-amber-600 dark:text-amber-400" />
+                                  )
                                 ) : (
-                                  <Bell size={12} className="text-amber-600 dark:text-amber-400" />
-                                )
-                              ) : (
-                                <ArrowUpRight size={12} className="text-slate-400 group-hover:text-slate-800 dark:group-hover:text-white" />
-                              )}
-                              <span>{isAlertCreated ? "Kursalarm aktiviert" : act.label}</span>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    ) : null}
+                                  <ArrowUpRight size={13} className="text-slate-400 dark:text-slate-300" />
+                                )}
+                                <span>{isAlertCreated ? "Kursalarm aktiviert" : act.label}</span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      ) : null}
+                    </div>
                   </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
             {loading && (
               <div className="flex justify-start">
                 <div className="flex items-center gap-2 rounded-2xl border border-black/8 dark:border-white/10 bg-white/80 dark:bg-white/5 p-4">
@@ -1127,19 +1337,19 @@ export default function BrokerChat({
       </div>
 
       <div
-        className={`${isInline ? "border-t border-black/8 dark:border-white/10 pt-3" : "border-t border-black/8 dark:border-white/10 bg-white/85 dark:bg-[#1c1c1e]/95 px-4 py-3 pb-[calc(0.65rem+env(safe-area-inset-bottom))] sm:px-5 sm:py-3.5"}`}
+        className={`${isInline ? "border-t border-slate-200/80 dark:border-white/10 pt-3" : "border-t border-slate-200/80 dark:border-white/10 bg-slate-50/95 dark:bg-[#16171b]/98 px-4 py-3 pb-[calc(0.65rem+env(safe-area-inset-bottom))] sm:px-5 sm:py-3.5"}`}
       >
         {(isInline || mobileSheetMode === "full") && (
           <div className="mb-2.5">
-            <div className="flex items-center justify-between gap-1.5 overflow-x-auto no-scrollbar">
-              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+            <div className="flex items-center justify-between gap-1.5">
+              <div className="flex flex-wrap items-center gap-1.5">
                 {deskCommands.slice(0, 4).map((command) => (
                   <button
                     key={command.label}
                     type="button"
                     onClick={command.run}
                     disabled={command.disabled}
-                    className="shrink-0 rounded-lg border border-black/10 dark:border-white/10 bg-white/85 dark:bg-white/10 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-800 dark:text-slate-200 transition-colors hover:bg-black/5 dark:hover:bg-white/15 disabled:opacity-45"
+                    className="inline-flex h-7 items-center rounded-lg border border-slate-200/90 bg-slate-100 px-2.5 text-[11px] font-medium text-slate-700 transition-colors hover:bg-slate-200/80 dark:border-white/12 dark:bg-white/[0.07] dark:text-slate-200 dark:hover:bg-white/[0.14] disabled:opacity-45"
                   >
                     {command.label}
                   </button>
@@ -1149,24 +1359,24 @@ export default function BrokerChat({
                 type="button"
                 onClick={() => setShowFooterPrompts((v) => !v)}
                 aria-expanded={showFooterPrompts}
-                className="shrink-0 inline-flex items-center gap-1 rounded-lg border border-black/8 dark:border-white/10 bg-black/[0.03] dark:bg-white/5 px-2.5 py-1 text-[10px] font-bold text-slate-600 dark:text-slate-300 hover:bg-black/10 dark:hover:bg-white/15"
+                className="shrink-0 inline-flex h-7 items-center gap-1 rounded-lg border border-slate-200/90 bg-slate-100 px-2.5 text-[11px] font-medium text-slate-600 transition-colors hover:bg-slate-200/80 dark:border-white/12 dark:bg-white/[0.05] dark:text-slate-300 dark:hover:bg-white/[0.12]"
               >
-                <span>{showFooterPrompts ? "Fragen schließen" : "Schnellfragen"}</span>
-                {showFooterPrompts ? <ChevronDown size={11} /> : <ChevronUp size={11} />}
+                <span>{showFooterPrompts ? "Schließen" : "Fragen"}</span>
+                {showFooterPrompts ? <ChevronDown size={12} /> : <ChevronUp size={12} />}
               </button>
             </div>
 
             {showFooterPrompts ? (
-              <div className="mt-2 flex flex-wrap gap-1.5 max-h-28 overflow-y-auto pt-1 border-t border-black/6 dark:border-white/10">
+              <div className="mt-2 flex flex-wrap gap-1.5 max-h-32 overflow-y-auto pt-2 border-t border-slate-200/70 dark:border-white/10">
                 {visibleQuickActions.map((action) => (
                   <button
                     key={action}
                     type="button"
                     onClick={() => void submitMessage(action)}
                     disabled={loading}
-                    className="rounded-lg border border-black/8 dark:border-white/10 bg-white/90 dark:bg-white/10 px-2.5 py-1.5 text-left text-[11px] font-medium text-slate-700 dark:text-slate-200 transition-colors hover:bg-black/5 dark:hover:bg-white/15 disabled:opacity-50"
+                    className="rounded-lg border border-slate-200/90 bg-slate-100/90 px-2.5 py-1.5 text-left text-xs font-medium text-slate-700 transition-colors hover:bg-slate-200/80 dark:border-white/12 dark:bg-white/[0.07] dark:text-slate-200 dark:hover:bg-white/[0.14] disabled:opacity-50"
                   >
-                    {action}
+                    {normalizeGermanText(action)}
                   </button>
                 ))}
               </div>
@@ -1178,9 +1388,9 @@ export default function BrokerChat({
             <button
               type="button"
               onClick={() => setMobileSheetMode("full")}
-              className="w-full rounded-xl border border-black/8 dark:border-white/10 bg-white dark:bg-white/10 px-4 py-3 text-sm font-semibold text-slate-700 dark:text-slate-200 transition-colors hover:bg-black/5 dark:hover:bg-white/15"
+              className="w-full rounded-xl border border-slate-200/90 bg-slate-100 px-4 py-3 text-sm font-semibold text-slate-700 dark:border-white/12 dark:bg-white/10 dark:text-slate-200"
             >
-              Vollstaendige Desk-Ansicht oeffnen
+              Vollständige Desk-Ansicht öffnen
             </button>
           </div>
         ) : (
@@ -1191,14 +1401,15 @@ export default function BrokerChat({
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={(e) => e.key === "Enter" && handleSend()}
               placeholder="Frage nach Markt, Aktie, ETF oder Risiko..."
-              className="w-full rounded-xl border border-black/8 dark:border-white/10 bg-white dark:bg-white/10 py-2.5 pl-3.5 pr-11 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 transition-all focus:outline-none focus:ring-2 focus:ring-black/10 dark:focus:ring-white/20"
+              className="w-full rounded-xl border border-slate-200/90 dark:border-white/12 bg-slate-100/80 dark:bg-white/[0.06] py-2.5 pl-3.5 pr-11 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 transition-all focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
             />
             <button
               onClick={handleSend}
               disabled={!input.trim() || loading}
-              className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded-lg bg-[#1d1d1f] p-1.5 text-white transition-all hover:bg-black dark:bg-white dark:text-slate-950 dark:hover:bg-slate-200 disabled:opacity-50"
+              aria-label="Nachricht senden"
+              className="absolute right-1.5 top-1/2 -translate-y-1/2 inline-flex h-8 w-8 items-center justify-center rounded-lg border border-emerald-500/30 bg-emerald-500/20 text-emerald-700 transition-colors hover:bg-emerald-500/30 dark:border-emerald-500/40 dark:bg-emerald-500/25 dark:text-emerald-200 disabled:opacity-40"
             >
-              <Send size={16} />
+              <Send size={15} />
             </button>
           </div>
         )}

@@ -165,6 +165,8 @@ def calculate_trading_journal_metrics(
         entry = float(t.get("entry_price") or 0.0)
         exit_p = float(t.get("closed_price") or entry)
         qty = float(t.get("quantity") or 1.0)
+        direction = str(t.get("direction") or "long").strip().lower()
+        asset_class = str(t.get("asset_class") or "equity").strip().lower()
         date_str = str(t.get("closed_at") or "")[:10]
 
         is_eu = any(ticker.endswith(sfx) for sfx in [".DE", ".F", ".AS", ".PA", ".MI", ".MC"])
@@ -172,13 +174,22 @@ def calculate_trading_journal_metrics(
         slippage_pct = 0.03 if is_eu else 0.02
         comm = 2.0 if is_eu else 0.0
 
-        gross = (exit_p - entry) * qty
-        fric = (entry * qty + exit_p * qty) * ((spread_pct / 2.0 + slippage_pct) / 100.0) + comm
+        gross_local = (entry - exit_p) * qty if direction == "short" else (exit_p - entry) * qty
+        fric_local = (entry * qty + exit_p * qty) * ((spread_pct / 2.0 + slippage_pct) / 100.0) + comm
+
+        # Convert local currency (USD/GBP) into EUR before German EUR tax buckets (§ 20 EStG)
+        fx_info = convert_paper_trade_fx(ticker, gross_local, notional_local=(exit_p * qty))
+        fx_rate = float(fx_info.get("fx_rate") or 1.0)
+        gross = round(gross_local / fx_rate, 2) if fx_info.get("is_foreign_currency") else gross_local
+        fric = round((fric_local / fx_rate) + float(fx_info.get("fx_fee_eur") or 0.0), 2) if fx_info.get("is_foreign_currency") else fric_local
+        teilfreistellung = 30.0 if asset_class == "etf" else 0.0
+
         tax_step = calculate_paper_trade_german_tax_step(
             gross_pnl=gross,
             friction=fric,
             current_loss_pool=loss_pool,
             current_freibetrag=freibetrag_remaining,
+            teilfreistellung_pct=teilfreistellung,
         )
         net = tax_step["pnl_before_tax"]
         trade_tax = tax_step["tax_paid_eur"]
@@ -294,11 +305,15 @@ def calculate_paper_trade_german_tax_step(
     friction: float,
     current_loss_pool: float = 0.0,
     current_freibetrag: float = 0.0,
+    church_tax_rate: float = 0.0,
+    teilfreistellung_pct: float = 0.0,
 ) -> Dict[str, Any]:
     """
-    Calculates German capital gains tax (25% Abgeltungsteuer + 5.5% Soli = 26.375%),
-    sequential Aktien-Verlustverrechnungstopf (Stock Loss Offset Pool), and
-    1.000 EUR Sparer-Pauschbetrag (Freistellungsauftrag) per § 20 EStG.
+    Calculates German capital gains tax per § 32d & § 20 EStG:
+    - Abgeltungsteuer (25%) + Solidaritätszuschlag (5.5% of AbgSt) + optional Kirchensteuer (8% or 9%)
+      Formula with church tax k: abg_rate = 0.25 / (1 + 0.25 * k); soli = abg * 0.055; kist = abg * k
+    - Optional ETF Teilfreistellung (§ 20 InvStG, e.g. 30% for Aktien-ETFs)
+    - Sequential bucket order: 1. Verlustverrechnungstopf -> 2. 1.000 EUR Sparer-Pauschbetrag -> 3. Tax
     """
     gross_val = float(gross_pnl or 0.0)
     fric_val = max(0.0, float(friction or 0.0))
@@ -306,13 +321,24 @@ def calculate_paper_trade_german_tax_step(
     pool_before = round(max(0.0, float(current_loss_pool or 0.0)), 2)
     fb_before = round(max(0.0, float(current_freibetrag or 0.0)), 2)
 
+    k = max(0.0, min(0.09, float(church_tax_rate or 0.0)))
+    abg_rate = 0.25 / (1.0 + 0.25 * k)
+    soli_rate = abg_rate * 0.055
+    kist_rate = abg_rate * k
+    eff_total_rate = abg_rate + soli_rate + kist_rate
+
+    tf_pct = max(0.0, min(80.0, float(teilfreistellung_pct or 0.0)))
+    taxable_factor = 1.0 - (tf_pct / 100.0)
+
     if pnl_before_tax < 0:
         loss_pool_used = 0.0
-        loss_pool_added = round(abs(pnl_before_tax), 2)
+        # For ETFs with Teilfreistellung, § 20 InvStG reduces both taxable gains and deductible losses symmetrically
+        loss_pool_added = round(abs(pnl_before_tax) * taxable_factor, 2)
         pool_after = round(pool_before + loss_pool_added, 2)
         taxable_gain = 0.0
         abgeltungsteuer_eur = 0.0
         soli_eur = 0.0
+        kirchensteuer_eur = 0.0
         tax_paid_eur = 0.0
         net_after_tax = pnl_before_tax
         fb_used = 0.0
@@ -322,25 +348,28 @@ def calculate_paper_trade_german_tax_step(
         tax_saved_fb_eur = 0.0
         net_after_fb = pnl_before_tax
     else:
+        assessable_gain = round(pnl_before_tax * taxable_factor, 2)
         # 1. Bucket: Aktien-Verlustverrechnungstopf
-        loss_pool_used = round(min(pnl_before_tax, pool_before), 2)
+        loss_pool_used = round(min(assessable_gain, pool_before), 2)
         loss_pool_added = 0.0
         pool_after = round(max(0.0, pool_before - loss_pool_used), 2)
-        taxable_gain = round(max(0.0, pnl_before_tax - loss_pool_used), 2)
+        taxable_gain = round(max(0.0, assessable_gain - loss_pool_used), 2)
 
-        # Standard 26.375% tax after Verlusttopf
-        abgeltungsteuer_eur = round(taxable_gain * 0.25, 2)
-        soli_eur = round(taxable_gain * 0.01375, 2)
-        tax_paid_eur = round(abgeltungsteuer_eur + soli_eur, 2)
+        # Tax without Sparer-Pauschbetrag
+        abgeltungsteuer_eur = round(taxable_gain * abg_rate, 2)
+        soli_eur = round(taxable_gain * soli_rate, 2)
+        kirchensteuer_eur = round(taxable_gain * kist_rate, 2)
+        tax_paid_eur = round(abgeltungsteuer_eur + soli_eur + kirchensteuer_eur, 2)
         net_after_tax = round(pnl_before_tax - tax_paid_eur, 2)
 
         # 2. Bucket: 1.000 EUR Sparer-Pauschbetrag (Freistellungsauftrag)
         fb_used = round(min(taxable_gain, fb_before), 2)
         fb_after = round(max(0.0, fb_before - fb_used), 2)
         taxable_after_fb = round(max(0.0, taxable_gain - fb_used), 2)
-        abg_fb = round(taxable_after_fb * 0.25, 2)
-        soli_fb = round(taxable_after_fb * 0.01375, 2)
-        tax_after_fb_eur = round(abg_fb + soli_fb, 2)
+        abg_fb = round(taxable_after_fb * abg_rate, 2)
+        soli_fb = round(taxable_after_fb * soli_rate, 2)
+        kist_fb = round(taxable_after_fb * kist_rate, 2)
+        tax_after_fb_eur = round(abg_fb + soli_fb + kist_fb, 2)
         tax_saved_fb_eur = round(max(0.0, tax_paid_eur - tax_after_fb_eur), 2)
         net_after_fb = round(pnl_before_tax - tax_after_fb_eur, 2)
 
@@ -355,6 +384,7 @@ def calculate_paper_trade_german_tax_step(
         "taxable_gain": taxable_gain,
         "abgeltungsteuer_eur": abgeltungsteuer_eur,
         "soli_eur": soli_eur,
+        "kirchensteuer_eur": kirchensteuer_eur,
         "tax_paid_eur": tax_paid_eur,
         "net_after_tax": net_after_tax,
         "freibetrag_before": fb_before,
@@ -364,18 +394,19 @@ def calculate_paper_trade_german_tax_step(
         "tax_after_freibetrag_eur": tax_after_fb_eur,
         "tax_saved_via_freibetrag_eur": tax_saved_fb_eur,
         "net_after_freibetrag": net_after_fb,
-        "tax_rate_pct": 26.375,
+        "tax_rate_pct": round(eff_total_rate * 100.0, 3),
+        "teilfreistellung_pct": tf_pct,
     }
 
 
 def get_current_tax_loss_pool(
     trades: List[Dict[str, Any]],
-    exclude_trade_id: int | None = None,
+    exclude_trade_id: Any = None,
 ) -> Dict[str, Any]:
     """
     Computes the current German Aktien-Verlustverrechnungstopf and 1.000 EUR Sparer-Pauschbetrag
     balance across all closed paper trades.
-    Optionally excludes `exclude_trade_id` to retrieve the pool state immediately prior to closing that trade.
+    Optionally excludes `exclude_trade_id` (UUID str or int) to retrieve the pool state immediately prior to closing that trade.
     """
     if not isinstance(trades, list):
         return {
@@ -392,10 +423,11 @@ def get_current_tax_loss_pool(
             "net_pnl_with_freibetrag": 0.0,
         }
 
+    excl_str = str(exclude_trade_id) if exclude_trade_id is not None else None
     filtered = [
         t for t in trades
         if isinstance(t, dict)
-        and (exclude_trade_id is None or t.get("id") != exclude_trade_id)
+        and (excl_str is None or str(t.get("id")) != excl_str)
     ]
     metrics = calculate_trading_journal_metrics(filtered, starting_capital=10000.0)
     return {

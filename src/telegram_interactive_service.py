@@ -1427,20 +1427,32 @@ class TelegramInteractiveService:
 
             is_eu = any(ticker.endswith(sfx) for sfx in [".DE", ".F", ".AS", ".PA", ".MI", ".MC"])
             c_sym = "€" if is_eu else ("£" if ticker.endswith(".L") else "$")
+            direction = str(trade.get("direction") or "long").strip().lower()
+            asset_class = str(trade.get("asset_class") or "equity").strip().lower()
             spread_pct = 0.08 if is_eu else 0.04
             slippage_pct = 0.03 if is_eu else 0.02
             commission_total = 2.0 if is_eu else 0.0
 
-            gross_pnl = (exit_p - entry_p) * qty
+            gross_pnl_local = (entry_p - exit_p) * qty if direction == "short" else (exit_p - entry_p) * qty
             friction_entry = (entry_p * qty) * ((spread_pct / 2.0 + slippage_pct) / 100.0)
             friction_exit = (exit_p * qty) * ((spread_pct / 2.0 + slippage_pct) / 100.0)
-            total_friction = friction_entry + friction_exit + commission_total
+            total_friction_local = friction_entry + friction_exit + commission_total
 
             from src.performance_metrics import (
                 calculate_paper_trade_german_tax_step,
                 get_current_tax_loss_pool,
                 convert_paper_trade_fx,
             )
+            fx_close = convert_paper_trade_fx(ticker, gross_pnl_local, notional_local=(exit_p * qty))
+            fx_rate = float(fx_close.get("fx_rate") or 1.0)
+            gross_pnl_eur = round(gross_pnl_local / fx_rate, 2) if fx_close["is_foreign_currency"] else round(gross_pnl_local, 2)
+            total_friction_eur = (
+                round((total_friction_local / fx_rate) + float(fx_close.get("fx_fee_eur") or 0.0), 2)
+                if fx_close["is_foreign_currency"]
+                else round(total_friction_local, 2)
+            )
+            teilfreistellung = 30.0 if asset_class == "etf" else 0.0
+
             pool_before = 0.0
             fb_before = 1000.0
             try:
@@ -1454,58 +1466,59 @@ class TelegramInteractiveService:
                 fb_before = 1000.0
 
             tax_step = calculate_paper_trade_german_tax_step(
-                gross_pnl=gross_pnl,
-                friction=total_friction,
+                gross_pnl=gross_pnl_eur,
+                friction=total_friction_eur,
                 current_loss_pool=pool_before,
                 current_freibetrag=fb_before,
+                teilfreistellung_pct=teilfreistellung,
             )
             net_before_tax = tax_step["pnl_before_tax"]
-            tax_paid = tax_step["tax_paid_eur"]
-            net_pnl = tax_step["net_after_tax"]
+            tax_paid = tax_step["tax_after_freibetrag_eur"]
+            net_pnl = tax_step["net_after_freibetrag"]
             loss_used = tax_step["loss_pool_used"]
             loss_added = tax_step["loss_pool_added"]
             pool_after = tax_step["loss_pool_after"]
             fb_used = tax_step["freibetrag_used"]
             fb_after = tax_step["freibetrag_after"]
-            net_with_fb = tax_step["net_after_freibetrag"]
+            tax_saved_fb = tax_step["tax_saved_via_freibetrag_eur"]
 
-            net_pct = (net_pnl / (entry_p * qty) * 100.0) if (entry_p * qty) > 0 else 0.0
+            cost_basis_eur = ((entry_p * qty) / fx_rate) if fx_close["is_foreign_currency"] else (entry_p * qty)
+            net_pct = (net_pnl / cost_basis_eur * 100.0) if cost_basis_eur > 0 else 0.0
 
-            sign_gross = "+" if gross_pnl >= 0 else ""
+            sign_gross = "+" if gross_pnl_eur >= 0 else ""
             sign_pre = "+" if net_before_tax >= 0 else ""
             sign_net = "+" if net_pnl >= 0 else ""
             emoji_net = "🟢" if net_pnl >= 0 else "🔴"
 
-            tax_line = f"• <b>🇩🇪 Steuer (26,38% Abgeltung + Soli):</b> -{c_sym}{tax_paid:,.2f}"
+            tax_line = f"• <b>🇩🇪 Effektive Steuer (26,375 % Abgeltung + Soli):</b> -€{tax_paid:,.2f}"
             if loss_used > 0:
-                tax_line += f" (<i>{c_sym}{loss_used:,.2f} steuerfrei über Verlusttopf verrechnet!</i>)"
+                tax_line += f" (<i>€{loss_used:,.2f} steuerfrei über Verlusttopf verrechnet</i>)"
             elif loss_added > 0:
-                tax_line += f" (<i>+{c_sym}{loss_added:,.2f} in Aktien-Verlusttopf gebucht</i>)"
+                tax_line += f" (<i>+€{loss_added:,.2f} in Aktien-Verlusttopf gebucht</i>)"
 
             pool_line = (
-                f"• <b>🏦 Aktien-Verlustverrechnungstopf:</b> {c_sym}{pool_after:,.2f} | "
-                f"<b>1.000€ Freibetrag Rest:</b> {fb_after:,.2f} €"
+                f"• <b>🏦 Aktien-Verlustverrechnungstopf:</b> €{pool_after:,.2f} | "
+                f"<b>1.000€ Freibetrag Rest:</b> €{fb_after:,.2f}"
             )
             if fb_used > 0:
-                pool_line += f" (<i>+{c_sym}{net_with_fb:,.2f} steuerfrei mit Freistellungsauftrag!</i>)"
+                pool_line += f" (<i>€{fb_used:,.2f} genutzt → €{tax_saved_fb:,.2f} Steuer gespart</i>)"
 
-            fx_close = convert_paper_trade_fx(ticker, net_pnl, notional_local=(exit_p * qty))
             fx_close_line = ""
             if fx_close["is_foreign_currency"]:
-                sign_eur = "+" if fx_close["amount_eur"] >= 0 else ""
                 fx_close_line = (
-                    f"\n• <b>💱 Euro-Gutschrift ({fx_close['currency']}/EUR @ {fx_close['fx_rate']:.3f} inkl. 0,15% FX):</b> "
-                    f"<b>{sign_eur}{fx_close['amount_eur']:,.2f} €</b>"
+                    f"\n• <b>💱 FX-Umrechnung ({fx_close['currency']}/EUR @ {fx_rate:.3f} inkl. 0,15 % FX):</b> "
+                    f"Brutto {c_sym}{gross_pnl_local:,.2f} → €{gross_pnl_eur:,.2f}"
                 )
 
+            dir_badge = "SHORT" if direction == "short" else "LONG"
             closed_reports.append(
-                f"• <b>Ausstieg:</b> {c_sym}{exit_p:.2f} (Einstieg: {c_sym}{entry_p:.2f})\n"
-                f"• <b>Menge:</b> {int(qty)} Stück | <b>Brutto:</b> {sign_gross}{c_sym}{gross_pnl:,.2f}\n"
-                f"• <b>Reibung (Spread &amp; Slippage):</b> -{c_sym}{total_friction:,.2f}\n"
-                f"• <b>Ergebnis vor Steuer:</b> {sign_pre}{c_sym}{net_before_tax:,.2f}\n"
+                f"• <b>Richtung:</b> {dir_badge} | <b>Ausstieg:</b> {c_sym}{exit_p:.2f} (Einstieg: {c_sym}{entry_p:.2f})\n"
+                f"• <b>Menge:</b> {int(qty)} Stück | <b>Brutto (EUR):</b> {sign_gross}€{gross_pnl_eur:,.2f}\n"
+                f"• <b>Reibung (Spread, Slippage &amp; Gebühren):</b> -€{total_friction_eur:,.2f}\n"
+                f"• <b>Ergebnis vor Steuer:</b> {sign_pre}€{net_before_tax:,.2f}\n"
                 f"{tax_line}\n"
                 f"{pool_line}\n"
-                f"• <b>💰 Netto-Ergebnis (nach Gebühren &amp; Steuer):</b> <b>{sign_net}{c_sym}{net_pnl:,.2f} ({sign_net}{net_pct:.2f}%)</b> {emoji_net}"
+                f"• <b>💰 Echtes Netto-Ergebnis (nach Gebühren, Freibetrag &amp; Steuer):</b> <b>{sign_net}€{net_pnl:,.2f} ({sign_net}{net_pct:.2f}%)</b> {emoji_net}"
                 f"{fx_close_line}"
             )
 
@@ -2965,59 +2978,90 @@ class TelegramInteractiveService:
 
         closed_qty = scale_res.get("closed_quantity", 0)
         rem_qty = scale_res.get("remaining_quantity", scale_res.get("quantity", 0))
+        slice_id = scale_res.get("closed_slice_id")
+        direction = str(scale_res.get("direction") or trade.get("direction") or "long").strip().lower()
+        asset_class = str(scale_res.get("asset_class") or trade.get("asset_class") or "equity").strip().lower()
 
         is_eu = any(ticker.endswith(sfx) for sfx in [".DE", ".F", ".AS", ".PA", ".MI", ".MC"])
         c_sym = "€" if is_eu else ("£" if ticker.endswith(".L") else "$")
         spread_pct = 0.08 if is_eu else 0.04
         slippage_pct = 0.03 if is_eu else 0.02
-        commission_total = 1.0
+        # Proportional buy fee + full sell fee for the closed slice
+        commission_total = (1.0 + round(1.0 * fraction, 2)) if is_eu else 0.0
 
-        gross_pnl = (exit_p - entry_p) * closed_qty
-        friction = (exit_p * closed_qty) * ((spread_pct / 2.0 + slippage_pct) / 100.0) + commission_total
+        gross_pnl_local = (entry_p - exit_p) * closed_qty if direction == "short" else (exit_p - entry_p) * closed_qty
+        friction_local = (entry_p * closed_qty + exit_p * closed_qty) * ((spread_pct / 2.0 + slippage_pct) / 100.0) + commission_total
 
-        from src.performance_metrics import calculate_paper_trade_german_tax_step, get_current_tax_loss_pool
+        from src.performance_metrics import (
+            calculate_paper_trade_german_tax_step,
+            get_current_tax_loss_pool,
+            convert_paper_trade_fx,
+        )
+        fx_scale = convert_paper_trade_fx(ticker, gross_pnl_local, notional_local=(exit_p * closed_qty))
+        fx_rate = float(fx_scale.get("fx_rate") or 1.0)
+        gross_pnl_eur = round(gross_pnl_local / fx_rate, 2) if fx_scale["is_foreign_currency"] else round(gross_pnl_local, 2)
+        friction_eur = (
+            round((friction_local / fx_rate) + float(fx_scale.get("fx_fee_eur") or 0.0), 2)
+            if fx_scale["is_foreign_currency"]
+            else round(friction_local, 2)
+        )
+        teilfreistellung = 30.0 if asset_class == "etf" else 0.0
+
         pool_before = 0.0
+        fb_before = 1000.0
         try:
             all_pt = self.portfolio_manager.list_paper_trades(limit=250)
             if isinstance(all_pt, list):
-                pool_info = get_current_tax_loss_pool(all_pt)
+                pool_info = get_current_tax_loss_pool(all_pt, exclude_trade_id=slice_id)
                 pool_before = float(pool_info.get("loss_pool_balance", 0.0))
+                fb_before = float(pool_info.get("freibetrag_remaining_eur", 1000.0))
         except Exception:
             pool_before = 0.0
+            fb_before = 1000.0
 
         tax_step = calculate_paper_trade_german_tax_step(
-            gross_pnl=gross_pnl,
-            friction=friction,
+            gross_pnl=gross_pnl_eur,
+            friction=friction_eur,
             current_loss_pool=pool_before,
+            current_freibetrag=fb_before,
+            teilfreistellung_pct=teilfreistellung,
         )
         net_before_tax = tax_step["pnl_before_tax"]
-        tax_paid = tax_step["tax_paid_eur"]
-        net_pnl = tax_step["net_after_tax"]
+        tax_paid = tax_step["tax_after_freibetrag_eur"]
+        net_pnl = tax_step["net_after_freibetrag"]
         loss_used = tax_step["loss_pool_used"]
         pool_after = tax_step["loss_pool_after"]
+        fb_used = tax_step["freibetrag_used"]
+        fb_after = tax_step["freibetrag_after"]
+        tax_saved_fb = tax_step["tax_saved_via_freibetrag_eur"]
 
-        net_pct = (net_pnl / (entry_p * closed_qty) * 100.0) if (entry_p * closed_qty) > 0 else 0.0
+        cost_basis_eur = ((entry_p * closed_qty) / fx_rate) if fx_scale["is_foreign_currency"] else (entry_p * closed_qty)
+        net_pct = (net_pnl / cost_basis_eur * 100.0) if cost_basis_eur > 0 else 0.0
 
-        sign_gross = "+" if gross_pnl >= 0 else ""
+        sign_gross = "+" if gross_pnl_eur >= 0 else ""
         sign_pre = "+" if net_before_tax >= 0 else ""
         sign_net = "+" if net_pnl >= 0 else ""
         emoji_net = "🟢" if net_pnl >= 0 else "🔴"
 
-        tax_line = f"• <b>🇩🇪 Steuer (26,38% Abgeltung + Soli):</b> -{c_sym}{tax_paid:,.2f}"
+        tax_line = f"• <b>🇩🇪 Effektive Steuer (26,375 % Abgeltung + Soli):</b> -€{tax_paid:,.2f}"
         if loss_used > 0:
-            tax_line += f" (<i>{c_sym}{loss_used:,.2f} steuerfrei über Verlusttopf verrechnet!</i>)"
+            tax_line += f" (<i>€{loss_used:,.2f} steuerfrei über Verlusttopf verrechnet</i>)"
+        fb_line = f"• <b>🏦 Verlusttopf:</b> €{pool_after:,.2f} | <b>1.000€ Freibetrag Rest:</b> €{fb_after:,.2f}"
+        if fb_used > 0:
+            fb_line += f" (<i>€{fb_used:,.2f} genutzt → €{tax_saved_fb:,.2f} Steuer gespart</i>)"
 
+        dir_badge = "SHORT" if direction == "short" else "LONG"
         return (
-            f"✂️ <b>TEILVERKAUF ({int(fraction*100)}% SCALE-OUT): {ticker}</b>\n"
+            f"✂️ <b>TEILVERKAUF ({int(fraction*100)}% SCALE-OUT · {dir_badge}): {ticker}</b>\n"
             f"━━━━━━━━━━━━━━━━━━━━\n"
             f"• <b>Teilausstieg:</b> {c_sym}{exit_p:.2f} (Einstieg: {c_sym}{entry_p:.2f})\n"
             f"• <b>Verkaufte Menge:</b> {closed_qty} Stück (Verbleibend: <b>{rem_qty} Stück</b>)\n"
-            f"• <b>Realisierter Brutto-Gewinn:</b> {sign_gross}{c_sym}{gross_pnl:,.2f}\n"
-            f"• <b>Reibung (Spread, Slippage &amp; Ordergebühr):</b> -{c_sym}{friction:,.2f}\n"
-            f"• <b>Gewinn vor Steuer:</b> {sign_pre}{c_sym}{net_before_tax:,.2f}\n"
+            f"• <b>Realisierter Brutto-Gewinn (EUR):</b> {sign_gross}€{gross_pnl_eur:,.2f}\n"
+            f"• <b>Reibung (Spread, Slippage &amp; Ordergebühr):</b> -€{friction_eur:,.2f}\n"
+            f"• <b>Gewinn vor Steuer:</b> {sign_pre}€{net_before_tax:,.2f}\n"
             f"{tax_line}\n"
-            f"• <b>🏦 Aktien-Verlustverrechnungstopf:</b> {c_sym}{pool_after:,.2f}\n"
-            f"• <b>💰 Echtes Netto gesichert (nach Steuer):</b> <b>{sign_net}{c_sym}{net_pnl:,.2f} ({sign_net}{net_pct:.2f}%)</b> {emoji_net}\n\n"
+            f"{fb_line}\n"
+            f"• <b>💰 Echtes Netto gesichert (nach Gebühren, Freibetrag &amp; Steuer):</b> <b>{sign_net}€{net_pnl:,.2f} ({sign_net}{net_pct:.2f}%)</b> {emoji_net}\n\n"
             f"🛡️ <b>Risikofreier Free-Trade:</b>\n"
             f"Der Stop-Loss für die restlichen <b>{rem_qty} Aktien</b> ist ab sofort fest auf Einstand (<b>{c_sym}{entry_p:.2f}</b>) arretiert!\n"
             f"Kein Verlustrisiko mehr auf diesem Trade."

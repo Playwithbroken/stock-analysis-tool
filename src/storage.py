@@ -2036,7 +2036,8 @@ class PortfolioManager:
         entry_price = float(existing["entry_price"] or 0)
 
         # 1. Update open trade: reduce quantity, set stop_price to entry_price (breakeven)
-        note_tag = f"50% Teilverkauf ({closed_qty} Stk.) bei {closed_price:.2f} realisiert. Stop auf Einstand ({entry_price:.2f}) fixiert."
+        pct_int = int(round(fraction * 100))
+        note_tag = f"{pct_int}% Teilverkauf ({closed_qty} Stk.) bei {closed_price:.2f} realisiert. Stop auf Einstand ({entry_price:.2f}) fixiert."
         cursor.execute(
             '''
             UPDATE paper_trades
@@ -2102,6 +2103,8 @@ class PortfolioManager:
             "status": "scaled_out",
             "trade_id": existing["id"],
             "ticker": existing["ticker"],
+            "direction": existing["direction"] or "long",
+            "asset_class": existing["asset_class"] or "equity",
             "closed_slice_id": slice_id,
             "closed_quantity": closed_qty,
             "remaining_quantity": remaining_qty,

@@ -120,6 +120,8 @@ export default function BrokerChat({
   const [createdAlerts, setCreatedAlerts] = useState<Record<string, boolean>>({});
   const [tradeCheckAmount, setTradeCheckAmount] = useState("2500");
   const [compareRightTicker, setCompareRightTicker] = useState("MSFT");
+  const [showContextDetails, setShowContextDetails] = useState(false);
+  const [showFooterPrompts, setShowFooterPrompts] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -180,6 +182,8 @@ export default function BrokerChat({
     if (!userMsg || loading) return;
 
     setInput("");
+    setShowFooterPrompts(false);
+    setShowContextDetails(false);
     setMessages((prev) => [...prev, { role: "user", content: userMsg }]);
     setLoading(true);
 
@@ -734,66 +738,72 @@ export default function BrokerChat({
           </div>
         ) : (
           <>
-            <div className="rounded-[1.2rem] border border-black/8 dark:border-white/10 bg-white/76 dark:bg-white/5 p-4">
+            {/* Compact 1-line collapsible Context & Guide Header */}
+            <div className="rounded-xl border border-black/8 dark:border-white/10 bg-white/76 dark:bg-white/5 px-3.5 py-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <div className="text-[10px] font-semibold uppercase tracking-[0.18em] text-slate-500 dark:text-slate-400">
-                    Kontextspeicher
-                  </div>
-                  <div className="mt-1 text-sm font-semibold text-slate-900 dark:text-white">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="h-2 w-2 shrink-0 rounded-full bg-emerald-500" />
+                  <span className="truncate text-xs font-extrabold text-slate-900 dark:text-white">
                     {contextLabel}
-                  </div>
-                </div>
-                <span className="rounded-full border border-emerald-500/20 bg-emerald-500/10 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[0.14em] text-emerald-700 dark:text-emerald-300">
-                  {dataReadiness}
-                </span>
-              </div>
-              <div className="mt-3 rounded-[1rem] border border-black/8 dark:border-white/10 bg-black/[0.02] dark:bg-white/10 px-3 py-2 text-xs font-medium leading-5 text-slate-700 dark:text-slate-300">
-                {assistantFocus}
-              </div>
-              <div className="mt-3 flex flex-wrap gap-2">
-                {contextReadout.map((item) => (
-                  <span
-                    key={String(item)}
-                    className="rounded-full border border-black/8 dark:border-white/10 bg-white/82 dark:bg-white/10 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-500 dark:text-slate-400"
-                  >
-                    {item}
                   </span>
-                ))}
+                  <span className="rounded-md border border-black/8 dark:border-white/10 bg-black/[0.03] dark:bg-white/10 px-2 py-0.5 text-[10px] font-semibold text-slate-500 dark:text-slate-300">
+                    {tabName}
+                  </span>
+                  <span className="hidden sm:inline-block rounded-full border border-emerald-500/20 bg-emerald-500/10 px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-300">
+                    {dataReadiness}
+                  </span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => void submitMessage(tabGuide.prompt)}
+                    disabled={loading}
+                    className="rounded-lg border border-black/10 bg-white/80 dark:border-white/10 dark:bg-white/10 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-700 dark:text-slate-200 transition-colors hover:bg-black hover:text-white dark:hover:bg-white dark:hover:text-black disabled:opacity-50"
+                  >
+                    Seite erklären
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowContextDetails((v) => !v)}
+                    aria-expanded={showContextDetails}
+                    className="inline-flex items-center gap-1 rounded-lg border border-black/8 dark:border-white/10 bg-black/[0.03] dark:bg-white/5 px-2 py-1 text-[10px] font-bold text-slate-600 dark:text-slate-300 hover:bg-black/10 dark:hover:bg-white/15"
+                  >
+                    <span>{showContextDetails ? "Kontext ausblenden" : "Kontext & Plan"}</span>
+                    {showContextDetails ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
+                  </button>
+                </div>
               </div>
-            </div>
-            <div className="rounded-[1.2rem] border border-black/8 dark:border-white/10 bg-white/70 dark:bg-white/5 p-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <div className="text-[10px] font-semibold uppercase tracking-[0.18em] text-slate-500 dark:text-slate-400">
-                    Aktueller Plan
+
+              {showContextDetails ? (
+                <div className="mt-3 space-y-2.5 border-t border-black/8 dark:border-white/10 pt-2.5">
+                  <div className="rounded-lg border border-black/8 dark:border-white/10 bg-black/[0.02] dark:bg-white/5 px-3 py-2 text-xs leading-5 text-slate-700 dark:text-slate-300">
+                    {assistantFocus}
                   </div>
-                  <div className="mt-1 text-sm font-semibold text-slate-900 dark:text-white">
-                    {tabGuide.title}
+                  <div className="flex flex-wrap gap-1.5">
+                    {contextReadout.map((item) => (
+                      <span
+                        key={String(item)}
+                        className="rounded-full border border-black/8 dark:border-white/10 bg-white/82 dark:bg-white/10 px-2.5 py-0.5 text-[10px] font-semibold text-slate-500 dark:text-slate-300"
+                      >
+                        {item}
+                      </span>
+                    ))}
+                  </div>
+                  <div className="grid gap-1.5">
+                    {tabGuide.steps.map((step, index) => (
+                      <div
+                        key={step}
+                        className="flex gap-2 rounded-lg border border-black/6 dark:border-white/10 bg-white/62 dark:bg-white/5 px-2.5 py-1.5 text-xs leading-4 text-slate-600 dark:text-slate-300"
+                      >
+                        <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-[#1d1d1f] dark:bg-white text-[9px] font-bold text-white dark:text-slate-950">
+                          {index + 1}
+                        </span>
+                        <span>{step}</span>
+                      </div>
+                    ))}
                   </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => void submitMessage(tabGuide.prompt)}
-                  disabled={loading}
-                  className="rounded-full border border-black/10 bg-white/80 dark:border-white/10 dark:bg-white/10 px-3 py-1.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-700 dark:text-slate-200 transition-colors hover:bg-black hover:text-white dark:hover:bg-white dark:hover:text-black disabled:opacity-50"
-                >
-                  Seite erklaeren
-                </button>
-              </div>
-              <div className="mt-3 grid gap-2">
-                {tabGuide.steps.map((step, index) => (
-                  <div
-                    key={step}
-                    className="flex gap-2 rounded-[0.9rem] border border-black/6 dark:border-white/10 bg-white/62 dark:bg-white/5 px-3 py-2 text-xs leading-5 text-slate-600 dark:text-slate-300"
-                  >
-                    <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#1d1d1f] dark:bg-white text-[10px] font-semibold text-white dark:text-slate-950">
-                      {index + 1}
-                    </span>
-                    <span>{step}</span>
-                  </div>
-                ))}
-              </div>
+              ) : null}
             </div>
 
             {/* Co-Pilot Quick Tools: Pre-Trade Devil's Advocate & Head-to-Head Battle */}
@@ -1117,86 +1127,50 @@ export default function BrokerChat({
       </div>
 
       <div
-        className={`${isInline ? "border-t border-black/8 dark:border-white/10 pt-4" : "border-t border-black/8 dark:border-white/10 bg-white/60 dark:bg-[#1c1c1e]/90 p-4 pb-[calc(0.75rem+env(safe-area-inset-bottom))] sm:p-6 sm:pb-[calc(1rem+env(safe-area-inset-bottom))] lg:pb-6"}`}
+        className={`${isInline ? "border-t border-black/8 dark:border-white/10 pt-3" : "border-t border-black/8 dark:border-white/10 bg-white/85 dark:bg-[#1c1c1e]/95 px-4 py-3 pb-[calc(0.65rem+env(safe-area-inset-bottom))] sm:px-5 sm:py-3.5"}`}
       >
-        {currentTicker && !isInline && (
-          <div className="mb-4 flex items-center gap-2">
-            <span className="rounded-md border border-black/10 dark:border-white/10 bg-black/[0.04] dark:bg-white/10 px-2 py-1 text-[10px] font-semibold uppercase tracking-widest text-slate-700 dark:text-slate-300">
-              Kontext: {currentTicker}
-            </span>
-          </div>
-        )}
-        {!isInline && mobileSheetMode === "full" && deskActions.length ? (
-          <div className="mb-3 flex gap-2 overflow-x-auto pb-1 no-scrollbar">
-            {deskActions.map((item) => (
-              <button
-                key={item.label}
-                type="button"
-                onClick={item.action}
-                className={`shrink-0 rounded-xl border px-3 py-2 text-[11px] font-extrabold uppercase tracking-[0.14em] ${item.tone}`}
-              >
-                {item.label}
-              </button>
-            ))}
-          </div>
-        ) : null}
         {(isInline || mobileSheetMode === "full") && (
-          <div className="mb-3 space-y-2">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="rounded-full border border-black/8 dark:border-white/10 bg-white/70 dark:bg-white/10 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400">
-                {tabName} Desk
-              </span>
-              {primaryTicker ? (
-                <span className="rounded-full border border-black/10 dark:border-white/10 bg-black/[0.04] dark:bg-white/10 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-800 dark:text-slate-200">
-                  Fokus {String(primaryTicker).toUpperCase()}
-                </span>
-              ) : null}
-              {portfolioSnapshot?.summary?.num_holdings ? (
-                <span className="rounded-full border border-black/8 dark:border-white/10 bg-white/70 dark:bg-white/10 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400">
-                  {portfolioSnapshot.summary.num_holdings} Holdings
-                </span>
-              ) : null}
-              {morningBriefSummary?.macro_regime ? (
-                <span className="rounded-full border border-black/8 dark:border-white/10 bg-white/70 dark:bg-white/10 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400">
-                  {morningBriefSummary.macro_regime}
-                </span>
-              ) : null}
-              {contextStats.filter((item) => item.active).slice(0, 5).map((item) => (
-                <span
-                  key={item.label}
-                  className="rounded-full border border-black/10 dark:border-white/10 bg-black/[0.04] dark:bg-white/10 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-700 dark:text-slate-300"
-                >
-                  {item.label} {item.value}
-                </span>
-              ))}
+          <div className="mb-2.5">
+            <div className="flex items-center justify-between gap-1.5 overflow-x-auto no-scrollbar">
+              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+                {deskCommands.slice(0, 4).map((command) => (
+                  <button
+                    key={command.label}
+                    type="button"
+                    onClick={command.run}
+                    disabled={command.disabled}
+                    className="shrink-0 rounded-lg border border-black/10 dark:border-white/10 bg-white/85 dark:bg-white/10 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-800 dark:text-slate-200 transition-colors hover:bg-black/5 dark:hover:bg-white/15 disabled:opacity-45"
+                  >
+                    {command.label}
+                  </button>
+                ))}
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowFooterPrompts((v) => !v)}
+                aria-expanded={showFooterPrompts}
+                className="shrink-0 inline-flex items-center gap-1 rounded-lg border border-black/8 dark:border-white/10 bg-black/[0.03] dark:bg-white/5 px-2.5 py-1 text-[10px] font-bold text-slate-600 dark:text-slate-300 hover:bg-black/10 dark:hover:bg-white/15"
+              >
+                <span>{showFooterPrompts ? "Fragen schließen" : "Schnellfragen"}</span>
+                {showFooterPrompts ? <ChevronDown size={11} /> : <ChevronUp size={11} />}
+              </button>
             </div>
-            <div className="flex gap-2 overflow-x-auto pb-1 no-scrollbar">
-              {deskCommands.map((command) => (
-                <button
-                  key={command.label}
-                  type="button"
-                  onClick={command.run}
-                  disabled={command.disabled}
-                  className="shrink-0 rounded-xl border border-black/10 dark:border-white/10 bg-white/80 dark:bg-white/10 px-3 py-2 text-left text-[11px] font-semibold uppercase tracking-[0.12em] text-slate-800 dark:text-slate-200 transition-colors hover:bg-black/5 dark:hover:bg-white/15 disabled:border-black/6 disabled:bg-white/50 dark:disabled:bg-white/5 disabled:text-slate-400"
-                >
-                  <span className="block">{command.label}</span>
-                  <span className="mt-0.5 block text-[9px] font-medium tracking-[0.1em] text-slate-500 dark:text-slate-400">
-                    {command.detail}
-                  </span>
-                </button>
-              ))}
-              {visibleQuickActions.map((action) => (
-                <button
-                  key={action}
-                  type="button"
-                  onClick={() => void submitMessage(action)}
-                  disabled={loading}
-                  className="shrink-0 rounded-xl border border-black/8 dark:border-white/10 bg-white/82 dark:bg-white/10 px-3 py-2 text-left text-[11px] font-medium text-slate-700 dark:text-slate-300 transition-colors hover:bg-black/5 dark:hover:bg-white/15 disabled:opacity-50"
-                >
-                  {action}
-                </button>
-              ))}
-            </div>
+
+            {showFooterPrompts ? (
+              <div className="mt-2 flex flex-wrap gap-1.5 max-h-28 overflow-y-auto pt-1 border-t border-black/6 dark:border-white/10">
+                {visibleQuickActions.map((action) => (
+                  <button
+                    key={action}
+                    type="button"
+                    onClick={() => void submitMessage(action)}
+                    disabled={loading}
+                    className="rounded-lg border border-black/8 dark:border-white/10 bg-white/90 dark:bg-white/10 px-2.5 py-1.5 text-left text-[11px] font-medium text-slate-700 dark:text-slate-200 transition-colors hover:bg-black/5 dark:hover:bg-white/15 disabled:opacity-50"
+                  >
+                    {action}
+                  </button>
+                ))}
+              </div>
+            ) : null}
           </div>
         )}
         {!isInline && mobileSheetMode === "peek" ? (
@@ -1208,15 +1182,6 @@ export default function BrokerChat({
             >
               Vollstaendige Desk-Ansicht oeffnen
             </button>
-            {primaryTicker && onAnalyzeTicker ? (
-              <button
-                type="button"
-                onClick={() => onAnalyzeTicker(String(primaryTicker).toUpperCase())}
-                className="w-full rounded-xl bg-[#1d1d1f] hover:bg-black dark:bg-white dark:text-slate-950 dark:hover:bg-slate-200 px-4 py-3 text-sm font-semibold uppercase tracking-[0.14em] text-white"
-              >
-                {String(primaryTicker).toUpperCase()} analysieren
-              </button>
-            ) : null}
           </div>
         ) : (
           <div className="relative">
@@ -1226,21 +1191,16 @@ export default function BrokerChat({
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={(e) => e.key === "Enter" && handleSend()}
               placeholder="Frage nach Markt, Aktie, ETF oder Risiko..."
-              className="w-full rounded-xl border border-black/8 dark:border-white/10 bg-white dark:bg-white/10 py-3.5 pl-4 pr-12 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 transition-all focus:outline-none focus:ring-2 focus:ring-black/10 dark:focus:ring-white/20"
+              className="w-full rounded-xl border border-black/8 dark:border-white/10 bg-white dark:bg-white/10 py-2.5 pl-3.5 pr-11 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 transition-all focus:outline-none focus:ring-2 focus:ring-black/10 dark:focus:ring-white/20"
             />
             <button
               onClick={handleSend}
               disabled={!input.trim() || loading}
-              className="absolute right-2 top-1/2 -translate-y-1/2 rounded-lg bg-[#1d1d1f] p-2 text-white transition-all hover:bg-black dark:bg-white dark:text-slate-950 dark:hover:bg-slate-200 disabled:opacity-50"
+              className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded-lg bg-[#1d1d1f] p-1.5 text-white transition-all hover:bg-black dark:bg-white dark:text-slate-950 dark:hover:bg-slate-200 disabled:opacity-50"
             >
-              <Send size={18} />
+              <Send size={16} />
             </button>
           </div>
-        )}
-        {!isInline && (
-          <p className="mt-4 text-center text-[10px] text-slate-500 dark:text-slate-400">
-            Broker Freund Desk analysiert Live-Daten. Keine direkte Anlageberatung.
-          </p>
         )}
       </div>
     </div>

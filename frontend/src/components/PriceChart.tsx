@@ -955,23 +955,29 @@ export default function PriceChart({ ticker, onStatsUpdate }: PriceChartProps) {
   const mainHeightPercent = subPanels > 0 ? Math.max(40, 100 - subPanels * 20) : 100;
   const subPanelHeightPercent = subPanels > 0 ? Math.max(18, Math.floor((100 - mainHeightPercent) / subPanels)) : 0;
   const hasUsableHistory = data.length > 0 && historyState !== "unavailable";
-  const benignRealtimeError = lastError === "snapshot_fetch_failed" && hasUsableHistory;
-  const displayedRealtimeError = benignRealtimeError || (lastError === "snapshot_fetch_failed" && historyState === "unavailable")
-    ? ""
-    : lastError;
-  const realtimeFallbackNote = benignRealtimeError
-    ? "Realtime-Snapshot wird erneut versucht, Historie bleibt nutzbar"
-    : "";
+  const benignRealtimeError =
+    hasUsableHistory &&
+    Boolean(
+      lastError === "snapshot_fetch_failed" ||
+      lastError === "ws_error" ||
+      lastError === "ws_unavailable" ||
+      lastError === "websocket_unavailable" ||
+      (typeof lastError === "string" && lastError.startsWith("ws_closed_")),
+    );
+  const displayedRealtimeError =
+    benignRealtimeError || (lastError === "snapshot_fetch_failed" && historyState === "unavailable")
+      ? ""
+      : lastError;
+  const realtimeFallbackNote = "";
   const staleForTicker = staleSeconds?.[tickerSymbol];
   const feedNeedsAttention =
-    connectionState === "degraded" ||
+    (connectionState === "degraded" && !hasUsableHistory) ||
     ((connectionState === "snapshot" || transportMode === "snapshot") && !hasUsableHistory);
   const shouldShowDataStatus =
     historyState === "stale" ||
     historyState === "snapshot" ||
     historyState === "unavailable" ||
     feedNeedsAttention ||
-    Boolean(realtimeFallbackNote) ||
     Boolean(displayedRealtimeError);
   const indicatorToggles: Array<{
     label: string;
@@ -1442,143 +1448,100 @@ export default function PriceChart({ ticker, onStatsUpdate }: PriceChartProps) {
           </button>
         ))}
       </div>
-      {activeIndicatorHelp.length ? (
-        <>
-          <details className="indicator-mobile-help mb-4 rounded-[0.9rem] border border-black/8 bg-white/68 dark:border-white/10 dark:bg-white/5 sm:hidden">
-            <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 px-3.5 py-2.5 text-[11px] font-extrabold uppercase tracking-[0.13em] text-slate-700 dark:text-slate-200">
-              <span>Aktive Indikatoren erklären</span>
-              <span className="rounded-full bg-black/[0.05] dark:bg-white/10 px-2 py-1 text-[10px] text-slate-500 dark:text-slate-400">
-                {activeIndicatorHelp.length}
+      <details className="mb-3 rounded-xl border border-black/8 bg-white/68 px-3.5 py-2 dark:border-white/10 dark:bg-white/[0.03]">
+        <summary className="flex cursor-pointer list-none items-center justify-between gap-2 text-[11px] font-bold text-slate-600 dark:text-slate-300">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="uppercase tracking-[0.14em] text-[10px] font-extrabold text-slate-500 dark:text-slate-400">
+              Zeitpunkt-Inspektor
+            </span>
+            <span className="font-semibold text-slate-800 dark:text-white">
+              {inspectedPoint ? `${formatChartTooltipDate(inspectedPoint, period.id)} · ${formatPrice(inspectedPoint.price)}` : "Letzter Punkt"}
+            </span>
+            {inspectedChangePct != null ? (
+              <span className={`text-[10px] font-extrabold ${inspectedChangePct >= 0 ? "text-emerald-700 dark:text-emerald-400" : "text-red-600 dark:text-red-400"}`}>
+                ({inspectedChangePct >= 0 ? "+" : ""}{inspectedChangePct.toLocaleString("de-DE", { maximumFractionDigits: 2 })}%)
               </span>
-            </summary>
-            <div className="grid gap-2 border-t border-black/8 dark:border-white/10 p-2.5">
+            ) : null}
+          </div>
+          <span className="rounded-md border border-black/8 dark:border-white/10 bg-black/[0.03] dark:bg-white/5 px-2 py-0.5 text-[10px] font-semibold text-slate-500 dark:text-slate-400">
+            Regler & Indikator-Info ({activeIndicatorHelp.length}) ▾
+          </span>
+        </summary>
+
+        <div className="mt-3 space-y-3 border-t border-black/6 pt-2.5 dark:border-white/10">
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => inspectFromControls(Math.max(0, displayedIndex - 1))}
+              disabled={!chartData.length || displayedIndex <= 0}
+              className="min-h-8 shrink-0 rounded-lg border border-black/8 bg-white px-2.5 text-[10px] font-extrabold text-slate-600 disabled:opacity-35 dark:border-white/10 dark:bg-white/10 dark:text-slate-200"
+              aria-label="Einen Kurspunkt früher"
+            >
+              ← Früher
+            </button>
+            <input
+              type="range"
+              min={0}
+              max={Math.max(0, chartData.length - 1)}
+              step={1}
+              value={displayedIndex}
+              disabled={!chartData.length}
+              onChange={(event) => inspectFromControls(Number(event.target.value))}
+              aria-label={`Historischen Kurspunkt für ${period.label} auswählen`}
+              aria-valuetext={
+                inspectedPoint
+                  ? `${formatChartTooltipDate(inspectedPoint, period.id)}, ${formatPrice(inspectedPoint.price)}`
+                  : "Keine Kursdaten"
+              }
+              className="h-8 min-w-0 flex-1 cursor-pointer accent-[var(--accent)] disabled:cursor-not-allowed disabled:opacity-40"
+            />
+            <button
+              type="button"
+              onClick={() => inspectFromControls(Math.min(chartData.length - 1, displayedIndex + 1))}
+              disabled={!chartData.length || displayedIndex >= chartData.length - 1}
+              className="min-h-8 shrink-0 rounded-lg border border-black/8 bg-white px-2.5 text-[10px] font-extrabold text-slate-600 disabled:opacity-35 dark:border-white/10 dark:bg-white/10 dark:text-slate-200"
+              aria-label="Einen Kurspunkt später"
+            >
+              Später →
+            </button>
+          </div>
+          <div className="flex items-center justify-between gap-2 text-[9px] font-bold uppercase tracking-[0.12em] text-slate-400">
+            <button
+              type="button"
+              onClick={() => inspectFromControls(0)}
+              disabled={!chartData.length || displayedIndex === 0}
+              className="rounded-md px-1.5 py-0.5 text-left transition-colors hover:bg-black/[0.04] hover:text-[var(--accent)] dark:hover:bg-white/10 disabled:pointer-events-none disabled:opacity-45"
+              aria-label="Zum ersten historischen Kurspunkt springen"
+            >
+              Start · {chartData[0] ? formatChartTooltipDate(chartData[0], period.id) : "—"}
+            </button>
+            <button
+              type="button"
+              onClick={() => inspectFromControls(Math.max(0, chartData.length - 1))}
+              disabled={!chartData.length || displayedIndex === chartData.length - 1}
+              className="rounded-md px-1.5 py-0.5 text-right transition-colors hover:bg-black/[0.04] hover:text-[var(--accent)] dark:hover:bg-white/10 disabled:pointer-events-none disabled:opacity-45"
+              aria-label="Zum neuesten Kurspunkt springen"
+            >
+              Letzter Punkt · {chartData.at(-1) ? formatChartTooltipDate(chartData.at(-1)!, period.id) : "—"}
+            </button>
+          </div>
+          {activeIndicatorHelp.length > 0 ? (
+            <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
               {activeIndicatorHelp.map((toggle) => (
                 <div
                   key={toggle.label}
-                  className="indicator-help-card rounded-[0.8rem] border border-black/8 bg-white/68 px-3 py-2.5 text-[11px] leading-5 text-slate-600 dark:border-white/10 dark:bg-white/5 dark:text-slate-300"
+                  className="indicator-help-card rounded-lg border border-black/8 bg-white/68 px-3 py-2 text-[11px] leading-4 text-slate-600 dark:border-white/10 dark:bg-white/5 dark:text-slate-300"
                 >
                   <span className="indicator-help-label mr-1 font-extrabold uppercase tracking-[0.14em] text-slate-800 dark:text-white">
-                    {toggle.label}
+                    {toggle.label}:
                   </span>
                   {toggle.help}
                 </div>
               ))}
             </div>
-          </details>
-
-          <div className="mb-4 hidden gap-2 sm:grid sm:grid-cols-2 xl:grid-cols-3">
-            {activeIndicatorHelp.slice(0, 3).map((toggle) => (
-              <div
-                key={toggle.label}
-                className="indicator-help-card rounded-[0.9rem] border border-black/8 bg-white/68 px-3.5 py-2.5 text-[11px] leading-5 text-slate-600 dark:border-white/10 dark:bg-white/5 dark:text-slate-300"
-              >
-                <span className="indicator-help-label mr-1 font-extrabold uppercase tracking-[0.14em] text-slate-800 dark:text-white">
-                  {toggle.label}
-                </span>
-                {toggle.help}
-              </div>
-            ))}
-          </div>
-          {activeIndicatorHelp.length > 3 ? (
-            <details className="indicator-mobile-help indicator-extra-help mb-4 hidden rounded-[0.9rem] border border-black/8 bg-white/68 dark:border-white/10 dark:bg-white/5 sm:block">
-              <summary className="min-h-11 cursor-pointer px-3.5 py-3 text-xs font-semibold text-slate-700 dark:text-slate-200">
-                Weitere {activeIndicatorHelp.length - 3} Indikatoren erklären
-              </summary>
-              <div className="grid gap-2 border-t border-black/8 dark:border-white/10 p-2.5 sm:grid-cols-2 xl:grid-cols-3">
-                {activeIndicatorHelp.slice(3).map((toggle) => (
-                  <div key={toggle.label} className="indicator-help-card rounded-[0.8rem] border border-black/8 bg-white/68 px-3 py-2.5 text-[11px] leading-5 text-slate-600 dark:border-white/10 dark:bg-white/5 dark:text-slate-300">
-                    <span className="indicator-help-label mr-1 font-extrabold uppercase tracking-[0.14em] text-slate-800 dark:text-white">{toggle.label}</span>
-                    {toggle.help}
-                  </div>
-                ))}
-              </div>
-            </details>
           ) : null}
-        </>
-      ) : null}
-
-      <div className="mb-3 rounded-[1rem] border border-black/8 bg-white/72 px-3 py-2.5 dark:border-white/10 dark:bg-white/[0.04]">
-        <div className="flex flex-wrap items-center justify-between gap-2" aria-live="polite">
-          <div>
-            <div className="text-[9px] font-extrabold uppercase tracking-[0.16em] text-slate-500 dark:text-slate-400">
-              Historischer Kurspunkt
-            </div>
-            <div className="mt-1 text-xs font-semibold text-slate-700 dark:text-slate-200">
-              {inspectedPoint ? formatChartTooltipDate(inspectedPoint, period.id) : "Keine Kursdaten"}
-            </div>
-          </div>
-          <div className="text-right">
-            <div className="text-[9px] font-extrabold uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400">
-              {historicalPriceLabel}
-            </div>
-            <div className="mt-0.5 text-base font-black text-slate-950 dark:text-white">
-              {inspectedPoint ? formatPrice(inspectedPoint.price) : "—"}
-            </div>
-            {inspectedChangePct != null ? (
-              <div className={`mt-0.5 text-[10px] font-extrabold ${inspectedChangePct >= 0 ? "text-emerald-700 dark:text-emerald-400" : "text-red-700 dark:text-red-400"}`}>
-                Änderung bis zum letzten Kurspunkt {inspectedChangePct >= 0 ? "+" : ""}{inspectedChangePct.toLocaleString("de-DE", { maximumFractionDigits: 2 })}% · ohne Div.
-              </div>
-            ) : null}
-          </div>
         </div>
-        <div className="mt-2 flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => inspectFromControls(Math.max(0, displayedIndex - 1))}
-            disabled={!chartData.length || displayedIndex <= 0}
-            className="min-h-9 shrink-0 rounded-lg border border-black/8 bg-white px-2.5 text-[10px] font-extrabold text-slate-600 disabled:opacity-35 dark:border-white/10 dark:bg-white/10 dark:text-slate-200"
-            aria-label="Einen Kurspunkt früher"
-          >
-            ← Früher
-          </button>
-          <input
-            type="range"
-            min={0}
-            max={Math.max(0, chartData.length - 1)}
-            step={1}
-            value={displayedIndex}
-            disabled={!chartData.length}
-            onChange={(event) => inspectFromControls(Number(event.target.value))}
-            aria-label={`Historischen Kurspunkt für ${period.label} auswählen`}
-            aria-valuetext={
-              inspectedPoint
-                ? `${formatChartTooltipDate(inspectedPoint, period.id)}, ${formatPrice(inspectedPoint.price)}`
-                : "Keine Kursdaten"
-            }
-            className="h-9 min-w-0 flex-1 cursor-pointer accent-[var(--accent)] disabled:cursor-not-allowed disabled:opacity-40"
-          />
-          <button
-            type="button"
-            onClick={() => inspectFromControls(Math.min(chartData.length - 1, displayedIndex + 1))}
-            disabled={!chartData.length || displayedIndex >= chartData.length - 1}
-            className="min-h-9 shrink-0 rounded-lg border border-black/8 bg-white px-2.5 text-[10px] font-extrabold text-slate-600 disabled:opacity-35 dark:border-white/10 dark:bg-white/10 dark:text-slate-200"
-            aria-label="Einen Kurspunkt später"
-          >
-            Später →
-          </button>
-        </div>
-        <div className="flex items-center justify-between gap-2 text-[9px] font-bold uppercase tracking-[0.12em] text-slate-400">
-          <button
-            type="button"
-            onClick={() => inspectFromControls(0)}
-            disabled={!chartData.length || displayedIndex === 0}
-            className="rounded-md px-1.5 py-1 text-left transition-colors hover:bg-black/[0.04] hover:text-[var(--accent)] dark:hover:bg-white/10 disabled:pointer-events-none disabled:opacity-45"
-            aria-label="Zum ersten historischen Kurspunkt springen"
-          >
-            Start · {chartData[0] ? formatChartTooltipDate(chartData[0], period.id) : "—"}
-          </button>
-          <span className="hidden text-center sm:inline">Wischen, tippen oder über den Chart fahren</span>
-          <button
-            type="button"
-            onClick={() => inspectFromControls(Math.max(0, chartData.length - 1))}
-            disabled={!chartData.length || displayedIndex === chartData.length - 1}
-            className="rounded-md px-1.5 py-1 text-right transition-colors hover:bg-black/[0.04] hover:text-[var(--accent)] dark:hover:bg-white/10 disabled:pointer-events-none disabled:opacity-45"
-            aria-label="Zum neuesten Kurspunkt springen"
-          >
-            Letzter Punkt · {chartData.at(-1) ? formatChartTooltipDate(chartData.at(-1)!, period.id) : "—"}
-          </button>
-        </div>
-      </div>
+      </details>
 
       <MeasuredChartFrame
         className={`w-full ${subPanels > 0 ? "h-[430px] sm:h-[520px]" : "h-[280px] sm:h-[320px]"}`}
@@ -2165,38 +2128,31 @@ export default function PriceChart({ ticker, onStatsUpdate }: PriceChartProps) {
         </p>
       ) : null}
 
-      <div className="mt-4 flex flex-wrap items-center justify-between gap-2 text-[10px] font-bold uppercase tracking-[0.18em] text-slate-500 dark:text-slate-400">
-        <div className="flex items-center gap-1">
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-black/6 pt-2.5 text-[10px] font-semibold text-slate-500 dark:border-white/10 dark:text-slate-400">
+        <div className="flex items-center gap-1.5 uppercase tracking-[0.14em]">
           <Clock size={10} />
-          {({ "1m": "1-Minuten-Kurse (Live)", "5m": "5-Minuten-Kurse", "15m": "15-Minuten-Kurse", "1d": "Tageskurse", "1wk": "Wochenkurse", "1mo": "Monatskurse" } as Record<string, string>)[period.interval]}
+          <span>
+            {({ "1m": "1-Minuten-Kurse (Live)", "5m": "5-Minuten-Kurse", "15m": "15-Minuten-Kurse", "1d": "Tageskurse", "1wk": "Wochenkurse", "1mo": "Monatskurse" } as Record<string, string>)[period.interval]}
+          </span>
         </div>
-        <div>
-          Quelle: {displayMetaValue(historyMeta?.source, "nicht angegeben")}
+        <div className="flex flex-wrap items-center gap-2 text-[10px]">
+          <span>
+            Quelle: {displayMetaValue(historyMeta?.source, "yfinance")}
+            {historyMeta ? ` · ${displayMetaValue(historyMeta.period)}/${displayMetaValue(historyMeta.interval)} · ${data.length} Punkte` : ""}
+          </span>
+          {historyMeta?.fallback_reason ? <span>· {friendlyHistoryReason(historyMeta.fallback_reason)}</span> : null}
         </div>
       </div>
       {shouldShowDataStatus ? (
         <div
-          className={`mt-3 rounded-[0.9rem] border px-3 py-2 text-[11px] font-semibold ${
+          className={`mt-2 rounded-lg border px-3 py-1.5 text-[11px] font-semibold ${
             historyState === "unavailable"
               ? "border-red-500/20 bg-red-500/10 text-red-700 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-400"
               : "border-amber-500/20 bg-amber-500/10 text-amber-700 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-400"
           }`}
         >
-          Datenstatus: {dataStatusLabel(historyState, feedStatus)}.
-          {" "}Chart: {HISTORY_STATUS_LABELS[historyState]} / Feed: {feedStatus}
-          {typeof staleForTicker === "number" && staleForTicker > 5 ? ` / verzögert ${staleForTicker}s` : ""}
-          {realtimeFallbackNote ? ` / ${realtimeFallbackNote}` : ""}
-          {displayedRealtimeError ? ` / ${friendlyRealtimeError(displayedRealtimeError)}` : ""}
-        </div>
-      ) : null}
-      {historyMeta ? (
-        <div className="chart-history-meta mt-2 rounded-[0.9rem] border border-black/8 bg-white/70 px-3 py-2 text-[11px] font-semibold text-slate-500 dark:border-white/10 dark:bg-white/5 dark:text-slate-400">
-          Historie: {displayMetaValue(historyMeta.source)} / {displayMetaValue(historyMeta.period)}/{displayMetaValue(historyMeta.interval)}
-          {historyMeta.requested_period && historyMeta.requested_period !== historyMeta.period
-            ? ` / angefragt ${historyMeta.requested_period}/${displayMetaValue(historyMeta.requested_interval)}`
-            : ""}
-          {` / ${data.length} Punkte`}
-          {historyMeta.fallback_reason ? ` / ${friendlyHistoryReason(historyMeta.fallback_reason)}` : ""}
+          Datenstatus: {dataStatusLabel(historyState, feedStatus)} ({HISTORY_STATUS_LABELS[historyState]} / {feedStatus})
+          {displayedRealtimeError ? ` · ${friendlyRealtimeError(displayedRealtimeError)}` : ""}
         </div>
       ) : null}
     </div>

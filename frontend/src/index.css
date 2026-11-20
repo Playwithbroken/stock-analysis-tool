@@ -253,10 +253,18 @@ h6,
 .header-favorites-tape {
   display: flex;
   align-items: center;
-  min-height: 2.35rem;
-  border-radius: 0.95rem;
-  background: rgba(255, 255, 255, 0.34);
-  padding: 0.3rem 0.55rem;
+  min-height: 2.55rem;
+  border-radius: 1.05rem;
+  background: rgba(255, 255, 255, 0.42);
+  padding: 0.28rem 0.55rem;
+}
+
+.header-favorites-tape .ticker-marquee-track {
+  animation: ticker-marquee 28s linear infinite;
+}
+
+.header-favorites-tape:hover .ticker-marquee-track {
+  animation-play-state: paused;
 }
 
 .desktop-favorite-tape > div {

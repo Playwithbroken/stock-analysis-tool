@@ -244,9 +244,13 @@ function formatTickerMove(value?: number | null) {
 function HeaderTickerChip({
   symbol,
   quote,
+  onSelect,
+  isDuplicate,
 }: {
   symbol: string;
   quote: any;
+  onSelect?: (symbol: string) => void;
+  isDuplicate?: boolean;
 }) {
   const { formatPrice } = useCurrency();
   const previousPriceRef = useRef<number | null>(null);
@@ -265,36 +269,46 @@ function HeaderTickerChip({
     previousPriceRef.current = nextPrice;
   }, [quote?.price]);
 
-  const move = quote?.change_1w;
-  const moveTone = move != null && move < 0 ? "text-red-700" : "text-emerald-700";
+  const move = quote?.change_1w ?? quote?.change_pct ?? quote?.change_1d;
+  const moveTone =
+    move != null && move < 0
+      ? "bg-rose-500/10 text-rose-700 dark:bg-rose-500/15 dark:text-rose-400"
+      : "bg-emerald-500/10 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-400";
   const priceTone =
     priceDirection === "up"
       ? "ticker-chip-flash-up"
       : priceDirection === "down"
         ? "ticker-chip-flash-down"
         : "";
-  const ArrowIcon = priceDirection === "down" ? ArrowDownRight : ArrowUpRight;
+  const ArrowIcon = (move != null ? move < 0 : priceDirection === "down") ? ArrowDownRight : ArrowUpRight;
 
   return (
-    <div
-      className={`rounded-full border border-black/8 bg-white/78 px-3 py-1.5 text-xs font-bold text-slate-700 transition-colors dark:border-white/10 dark:bg-white/5 dark:text-slate-300 ${priceTone}`}
+    <button
+      type="button"
+      onClick={() => onSelect?.(symbol)}
+      tabIndex={isDuplicate ? -1 : 0}
+      aria-hidden={isDuplicate ? true : undefined}
+      className={`ticker-marquee-chip cursor-pointer text-xs font-bold transition-all hover:border-slate-400/50 dark:hover:border-white/25 ${
+        isDuplicate ? "ticker-marquee-duplicate" : ""
+      } ${priceTone}`}
     >
-      <span className="mr-2 uppercase text-slate-500 dark:text-slate-400">{symbol}</span>
-      <span className="mr-2 inline-flex items-center gap-1 text-slate-900 dark:text-white">
+      <span className="uppercase tracking-tight text-slate-900 dark:text-slate-100">{symbol}</span>
+      <span className="inline-flex items-center gap-1 font-mono text-xs text-slate-500 dark:text-slate-400">
         {priceDirection ? (
           <ArrowIcon
-            size={12}
+            size={11}
             className={priceDirection === "up" ? "text-emerald-700 dark:text-emerald-400" : "text-red-700 dark:text-red-400"}
           />
         ) : null}
         {typeof quote?.price === "number" ? formatPrice(quote.price) : "..."}
       </span>
       {move != null ? (
-        <span className={moveTone}>
+        <span className={`inline-flex items-center gap-0.5 rounded-full px-2 py-0.5 text-[11px] font-semibold tracking-tight ${moveTone}`}>
+          <ArrowIcon size={11} />
           {formatTickerMove(move)}
         </span>
       ) : null}
-    </div>
+    </button>
   );
 }
 
@@ -614,14 +628,30 @@ function AppContent() {
     .flatMap((portfolio) => getSafeHoldings(portfolio))
     .map((holding) => (holding.ticker || "").toUpperCase())
     .filter(Boolean);
+  const briefWatchlistSymbols = Array.isArray((globalBrief as any)?.watchlist_impact)
+    ? ((globalBrief as any).watchlist_impact as any[])
+        .map((item) => String(item?.ticker || "").toUpperCase())
+        .filter(Boolean)
+    : [];
   const userTrackedSymbols = Array.from(
     new Set([
       ...watchlistTickerSymbols,
       ...portfolioTickerSymbols,
+      ...briefWatchlistSymbols,
     ].filter(Boolean) as string[]),
-  ).slice(0, 10);
-  const headerFallbackSymbols = ["SPY", "QQQ", "AAPL", "NVDA", "BTC-USD", "GLD"];
+  ).slice(0, 20);
+  const headerFallbackSymbols = ["SPY", "QQQ", "AAPL", "NVDA", "MSFT", "AMZN", "META", "BTC-USD", "GLD"];
   const favoriteSymbols = userTrackedSymbols.length ? userTrackedSymbols : headerFallbackSymbols;
+  const favoriteMarqueeBase = useMemo(() => {
+    const base = favoriteSymbols.length > 0 ? favoriteSymbols : headerFallbackSymbols;
+    const minItems = 8;
+    if (base.length >= minItems) return base;
+    const repeated: string[] = [];
+    while (repeated.length < minItems) {
+      repeated.push(...base);
+    }
+    return repeated;
+  }, [favoriteSymbols]);
   const favoriteTapeLabel = userTrackedSymbols.length ? "Watchlist / Portfolio" : "Marktüberblick";
   const {
     quotes: headerQuotes,
@@ -1393,16 +1423,30 @@ function AppContent() {
     },
   ];
   const favoriteTape = (
-    <div className="header-favorites-tape overflow-x-auto no-scrollbar">
-      <div className="flex min-w-max items-center gap-2">
-        <div className={`rounded-full px-3 py-1 text-[10px] font-extrabold uppercase tracking-[0.16em] ${headerRealtimeConnected ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400" : "bg-white/70 text-slate-500 ring-1 ring-black/6 dark:bg-white/5 dark:text-slate-400 dark:ring-white/10"}`}>
-          {headerRealtimeConnected
-            ? `${favoriteTapeLabel} ${headerConnectionState}`
-            : `${favoriteTapeLabel} ${headerTransportMode}`}
+    <div className="ticker-marquee-wrap header-favorites-tape flex items-center gap-2.5 rounded-[1.15rem] border border-black/8 bg-white/52 px-2.5 py-1.5 shadow-[0_8px_24px_rgba(17,24,39,0.035)] dark:border-white/10 dark:bg-white/5 sm:px-3">
+      <div
+        className={`z-10 shrink-0 rounded-full px-3 py-1 text-[10px] font-extrabold uppercase tracking-[0.16em] ${
+          headerRealtimeConnected
+            ? "bg-emerald-500/12 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300"
+            : "bg-white/80 text-slate-600 ring-1 ring-black/8 dark:bg-white/10 dark:text-slate-300 dark:ring-white/10"
+        }`}
+      >
+        {headerRealtimeConnected
+          ? `${favoriteTapeLabel} · ${headerConnectionState}`
+          : `${favoriteTapeLabel} · ${headerTransportMode}`}
+      </div>
+      <div className="header-movers-scroll min-w-0 flex-1 overflow-x-auto no-scrollbar" role="region" aria-label="Watchlist und Portfolio Ticker-Laufband">
+        <div className="ticker-marquee-track">
+          {[...favoriteMarqueeBase, ...favoriteMarqueeBase].map((symbol, index) => (
+            <HeaderTickerChip
+              key={`fav-${symbol}-${index}`}
+              symbol={symbol}
+              quote={headerQuotes[symbol]}
+              onSelect={(sym) => void handleSearch(sym)}
+              isDuplicate={index >= favoriteMarqueeBase.length}
+            />
+          ))}
         </div>
-        {favoriteSymbols.map((symbol) => (
-          <HeaderTickerChip key={symbol} symbol={symbol} quote={headerQuotes[symbol]} />
-        ))}
       </div>
     </div>
   );
@@ -1460,16 +1504,21 @@ function AppContent() {
           const isWinner = item.side === "winner";
           const ArrowIcon = isWinner ? ArrowUpRight : ArrowDownRight;
           return (
-            <div
+            <button
+              type="button"
+              onClick={() => void handleSearch(item.symbol)}
               key={`${item.side}-${item.symbol}-${index}`}
-              className={`ticker-marquee-chip ${index >= tapeMovers.length ? "ticker-marquee-duplicate" : ""}`}
+              tabIndex={index >= tapeMovers.length ? -1 : 0}
+              className={`ticker-marquee-chip cursor-pointer transition-all hover:border-slate-400/50 dark:hover:border-white/25 ${
+                index >= tapeMovers.length ? "ticker-marquee-duplicate" : ""
+              }`}
               aria-hidden={index >= tapeMovers.length ? true : undefined}
             >
               <span className="text-xs font-semibold tracking-tight text-slate-900 dark:text-slate-100">
                 {item.symbol}
               </span>
               {item.price != null ? (
-                <span className="text-xs text-slate-400 dark:text-slate-500">
+                <span className="font-mono text-xs text-slate-400 dark:text-slate-500">
                   {formatPrice(item.price)}
                 </span>
               ) : null}
@@ -1485,7 +1534,7 @@ function AppContent() {
                   ? `${item.change >= 0 ? "+" : ""}${item.change.toFixed(2)}%`
                   : "Move"}
               </span>
-            </div>
+            </button>
           );
         })}
       </div>

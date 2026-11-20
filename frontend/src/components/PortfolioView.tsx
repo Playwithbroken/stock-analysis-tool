@@ -1,38 +1,45 @@
-import React, { Fragment, useState, useEffect } from "react";
+import React, { Fragment, Suspense, lazy, useState, useEffect } from "react";
 import PortfolioPerformance from "./PortfolioPerformance";
 import PortfolioHeatmap from "./PortfolioHeatmap";
-import DividendDashboard from "./DividendDashboard";
-import RiskCorrelationMatrix from "./RiskCorrelationMatrix";
 import AssetSuggestions from "./AssetSuggestions";
 import AddHoldingModal from "./AddHoldingModal";
 import ScalableImportModal from "./ScalableImportModal";
-import PaperTradingPanel from "./PaperTradingPanel";
-import RebalanceWizard from "./RebalanceWizard";
-import BenchmarkComparison from "./BenchmarkComparison";
-import StressTestSimulator from "./StressTestSimulator";
-import DividendForecastSimulator from "./DividendForecastSimulator";
-import EarningsRadar from "./EarningsRadar";
-import PortfolioSuperinvestorRadar from "./PortfolioSuperinvestorRadar";
-import ETFOverlapFeeDetector from "./ETFOverlapFeeDetector";
-import TaxHarvestingManager from "./TaxHarvestingManager";
-import OptionsIncomeScanner from "./OptionsIncomeScanner";
-import MonteCarloSimulator from "./MonteCarloSimulator";
-import FactorDecompositionRadar from "./FactorDecompositionRadar";
-import EfficientFrontierOptimizer from "./EfficientFrontierOptimizer";
-import TailRiskTerminal from "./TailRiskTerminal";
-import ESGSustainabilityRadar from "./ESGSustainabilityRadar";
-import LiquidityRiskSimulator from "./LiquidityRiskSimulator";
-import CurrencyHedgingTerminal from "./CurrencyHedgingTerminal";
-import BrinsonAttributionTerminal from "./BrinsonAttributionTerminal";
-import FixedIncomeTerminal from "./FixedIncomeTerminal";
-import RiskRatiosTerminal from "./RiskRatiosTerminal";
-import CrisisScenarioTerminal from "./CrisisScenarioTerminal";
-import InstitutionalReportGenerator from "./InstitutionalReportGenerator";
 import ProviderStatePanel, { useSlowProviderState } from "./ProviderStatePanel";
 import { Plus, Download, LayoutGrid, RefreshCw, Trash2, Check, X, ShieldAlert, ShieldCheck, Sparkles, Scale, Coins, CalendarDays, Award, PieChart, Scissors, Layers, Compass, Target, AlertOctagon, Leaf, Droplets, Landmark, BarChart3, Flame, FileText } from "lucide-react";
 import { Portfolio, Holding, PortfolioDataSource } from "../hooks/usePortfolios";
 import { useCurrency } from "../context/CurrencyContext";
 import useAccessibleDialog from "../hooks/useAccessibleDialog";
+
+const DividendDashboard = lazy(() => import("./DividendDashboard"));
+const RiskCorrelationMatrix = lazy(() => import("./RiskCorrelationMatrix"));
+const PaperTradingPanel = lazy(() => import("./PaperTradingPanel"));
+const RebalanceWizard = lazy(() => import("./RebalanceWizard"));
+const BenchmarkComparison = lazy(() => import("./BenchmarkComparison"));
+const StressTestSimulator = lazy(() => import("./StressTestSimulator"));
+const DividendForecastSimulator = lazy(() => import("./DividendForecastSimulator"));
+const EarningsRadar = lazy(() => import("./EarningsRadar"));
+const PortfolioSuperinvestorRadar = lazy(() => import("./PortfolioSuperinvestorRadar"));
+const ETFOverlapFeeDetector = lazy(() => import("./ETFOverlapFeeDetector"));
+const TaxHarvestingManager = lazy(() => import("./TaxHarvestingManager"));
+const OptionsIncomeScanner = lazy(() => import("./OptionsIncomeScanner"));
+const MonteCarloSimulator = lazy(() => import("./MonteCarloSimulator"));
+const FactorDecompositionRadar = lazy(() => import("./FactorDecompositionRadar"));
+const EfficientFrontierOptimizer = lazy(() => import("./EfficientFrontierOptimizer"));
+const TailRiskTerminal = lazy(() => import("./TailRiskTerminal"));
+const ESGSustainabilityRadar = lazy(() => import("./ESGSustainabilityRadar"));
+const LiquidityRiskSimulator = lazy(() => import("./LiquidityRiskSimulator"));
+const CurrencyHedgingTerminal = lazy(() => import("./CurrencyHedgingTerminal"));
+const BrinsonAttributionTerminal = lazy(() => import("./BrinsonAttributionTerminal"));
+const FixedIncomeTerminal = lazy(() => import("./FixedIncomeTerminal"));
+const RiskRatiosTerminal = lazy(() => import("./RiskRatiosTerminal"));
+const CrisisScenarioTerminal = lazy(() => import("./CrisisScenarioTerminal"));
+const InstitutionalReportGenerator = lazy(() => import("./InstitutionalReportGenerator"));
+
+const PortfolioModuleFallback = () => (
+  <div className="surface-panel rounded-[2rem] p-6 text-center text-xs font-semibold text-slate-500 dark:text-neutral-400">
+    Modul wird geladen...
+  </div>
+);
 
 interface PortfolioViewProps {
   portfolios: Portfolio[];
@@ -246,7 +253,7 @@ export default function PortfolioView({
   onAnalyzeStock,
   onRefresh,
 }: PortfolioViewProps) {
-  const { formatPrice } = useCurrency();
+  const { currency, formatPrice } = useCurrency();
   const [selectedPortfolio, setSelectedPortfolio] = useState<string | null>(null);
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [showAddHoldingModal, setShowAddHoldingModal] = useState(false);
@@ -1685,6 +1692,7 @@ export default function PortfolioView({
             )}
           </section>
 
+          <Suspense fallback={<PortfolioModuleFallback />}>
           {showRebalanceWizard && currentPortfolio && (
             <RebalanceWizard
               portfolioId={currentPortfolio.id}
@@ -1843,6 +1851,7 @@ export default function PortfolioView({
               onClose={() => setShowInstitutionalReport(false)}
             />
           )}
+          </Suspense>
 
           {analysis && analysis.holdings.length > 0 ? (
             <>
@@ -1864,15 +1873,17 @@ export default function PortfolioView({
                 <PortfolioHeatmap holdings={analysis.holdings} />
               </div>
 
-              <BenchmarkComparison
-                portfolioId={selectedPortfolio!}
-                portfolioName={currentPortfolio?.name}
-              />
+              <Suspense fallback={<PortfolioModuleFallback />}>
+                <BenchmarkComparison
+                  portfolioId={selectedPortfolio!}
+                  portfolioName={currentPortfolio?.name}
+                />
 
-              <div className="grid gap-6 lg:grid-cols-2">
-                {!isScalableManagedPortfolio && <DividendDashboard portfolioId={selectedPortfolio!} />}
-                <RiskCorrelationMatrix portfolioId={selectedPortfolio!} />
-              </div>
+                <div className="grid gap-6 lg:grid-cols-2">
+                  {!isScalableManagedPortfolio && <DividendDashboard portfolioId={selectedPortfolio!} />}
+                  <RiskCorrelationMatrix portfolioId={selectedPortfolio!} />
+                </div>
+              </Suspense>
 
               {selectedPortfolio && !isScalableManagedPortfolio && (
                 <AssetSuggestions
@@ -2048,7 +2059,7 @@ export default function PortfolioView({
                               </label>
                               <label className="block">
                                 <div className="mb-1 text-[10px] font-extrabold uppercase tracking-[0.16em] text-slate-500">
-                                  Kaufkurs (USD)
+                                  Kaufkurs ({currency})
                                 </div>
                                 <input
                                   type="number"
@@ -2229,7 +2240,7 @@ export default function PortfolioView({
                                   </label>
                                   <label className="block">
                                     <div className="mb-1 text-[10px] font-extrabold uppercase tracking-[0.16em] text-slate-500 dark:text-slate-400">
-                                      Kaufkurs (USD)
+                                      Kaufkurs ({currency})
                                     </div>
                                     <input
                                       type="number"
@@ -2363,11 +2374,13 @@ export default function PortfolioView({
       )}
 
       {paperDashboard ? (
-        <PaperTradingPanel
-          data={paperDashboard}
-          onAnalyze={onAnalyzeStock}
-          onRefresh={refreshPaperDashboard}
-        />
+        <Suspense fallback={<PortfolioModuleFallback />}>
+          <PaperTradingPanel
+            data={paperDashboard}
+            onAnalyze={onAnalyzeStock}
+            onRefresh={refreshPaperDashboard}
+          />
+        </Suspense>
       ) : (
         <ProviderStatePanel
           view="paper-trader"

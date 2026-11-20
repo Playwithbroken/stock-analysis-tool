@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
+import { useCurrency } from "../context/CurrencyContext";
 import {
   AlertOctagon,
   Flame,
@@ -106,6 +107,7 @@ export default function CrisisScenarioTerminal({
   onAnalyzeStock,
   onClose,
 }: CrisisScenarioTerminalProps) {
+  const { currency, formatPrice } = useCurrency();
   const [data, setData] = useState<CrisisAnalysisResult | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
@@ -178,8 +180,8 @@ export default function CrisisScenarioTerminal({
   }, [data, selectedScenarioKey]);
 
   const formatEur = (val?: number) => {
-    if (val == null || isNaN(val)) return "0 €";
-    return new Intl.NumberFormat("de-DE", { style: "currency", currency: "EUR", maximumFractionDigits: 0 }).format(val);
+    if (val == null || isNaN(val)) return formatPrice(0, undefined, "EUR");
+    return formatPrice(val, undefined, "EUR");
   };
 
   const formatPct = (val?: number) => {
@@ -561,7 +563,7 @@ export default function CrisisScenarioTerminal({
                   <th className="p-3.5 text-right">Positionswert</th>
                   <th className="p-3.5 text-right">Beta</th>
                   <th className="p-3.5 text-right">Projizierter Verlust %</th>
-                  <th className="p-3.5 text-right">Verlust in Euro</th>
+                  <th className="p-3.5 text-right">Verlust ({currency})</th>
                   <th className="p-3.5 text-center">Resilienz-Klassifizierung</th>
                 </tr>
               </thead>

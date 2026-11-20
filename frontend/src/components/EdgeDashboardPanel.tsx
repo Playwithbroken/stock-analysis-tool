@@ -1,6 +1,7 @@
 import { Activity, AlertTriangle, ArrowRight, Ban, BarChart3, CheckCircle2, Eye, Globe2, Send, ShieldAlert, Smartphone, Target, TrendingUp, Zap } from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import type { Portfolio } from "../hooks/usePortfolios";
+import { useCurrency } from "../context/CurrencyContext";
 import { localizeLearningMessage, localizeMarketRegime, normalizeGermanDisplayText } from "../lib/displayText";
 
 type EdgeTone = "action" | "watch" | "avoid";
@@ -327,6 +328,7 @@ export default function EdgeDashboardPanel({
   onOpenPortfolio,
   onOpenMarkets,
 }: EdgeDashboardPanelProps) {
+  const { formatPrice } = useCurrency();
   const rows = useMemo(
     () =>
       dedupeRows([...buildScoreRows(signalScore), ...buildBriefRows(globalBrief)])
@@ -1228,10 +1230,10 @@ export default function EdgeDashboardPanel({
                   <span>VIX: <strong className="font-semibold text-slate-900 dark:text-white">{tradingEdge.regime.vix.value}</strong></span>
                 ) : null}
                 {tradingEdge.regime.spy ? (
-                  <span>SPY: <strong className="font-semibold text-slate-900 dark:text-white">${tradingEdge.regime.spy.price}</strong> ({tradingEdge.regime.spy.trend})</span>
+                  <span>SPY: <strong className="font-semibold text-slate-900 dark:text-white">{formatPrice(Number(tradingEdge.regime.spy.price))}</strong> ({tradingEdge.regime.spy.trend})</span>
                 ) : null}
                 {tradingEdge.regime.qqq ? (
-                  <span>QQQ: <strong className="font-semibold text-slate-900 dark:text-white">${tradingEdge.regime.qqq.price}</strong> ({tradingEdge.regime.qqq.trend})</span>
+                  <span>QQQ: <strong className="font-semibold text-slate-900 dark:text-white">{formatPrice(Number(tradingEdge.regime.qqq.price))}</strong> ({tradingEdge.regime.qqq.trend})</span>
                 ) : null}
               </div>
             </div>
@@ -1327,39 +1329,39 @@ export default function EdgeDashboardPanel({
                   <div className="mt-3 grid grid-cols-2 gap-2 rounded-xl bg-slate-50/80 p-2.5 text-[11px] font-medium text-slate-700 dark:bg-white/5 dark:text-slate-300 border border-black/4 dark:border-white/5">
                     <div>
                       <span className="text-slate-400">🟢 Einstieg:</span>{" "}
-                      <span className="font-semibold text-slate-900 dark:text-white">${setup.entry_price}</span>
+                      <span className="font-semibold text-slate-900 dark:text-white">{formatPrice(entry)}</span>
                     </div>
                     <div>
                       <span className="text-slate-400" title="Anti-Shakeout Stop ab +1R Gewinn (75% Risiko eliminiert, aber Luft zum Atmen)">
                         🌬️ Puffer (-0.25R):
                       </span>{" "}
                       <span className="font-semibold text-amber-600 dark:text-amber-400">
-                        ${cushionStop} (-{displayCushionLossEur}€ {showNetAfterTax ? "Netto" : ""})
+                        {formatPrice(cushionStop)} (-{displayCushionLossEur}€ {showNetAfterTax ? "Netto" : ""})
                       </span>
                     </div>
                     <div>
                       <span className="text-slate-400">🛑 Hard Stop (-1R):</span>{" "}
                       <span className="font-semibold text-rose-600 dark:text-rose-400">
-                        ${setup.invalidation_price} (-{displayMaxLossEur}€ {showNetAfterTax ? "n. Topf" : ""})
+                        {formatPrice(hardStop)} (-{displayMaxLossEur}€ {showNetAfterTax ? "n. Topf" : ""})
                       </span>
                     </div>
                     <div>
                       <span className="text-slate-400">🚀 Ziel 1 (2R):</span>{" "}
                       <span className="font-semibold text-emerald-600 dark:text-emerald-400">
-                        ${setup.target_1} (+{displayT1ProfitEur}€ {showNetAfterTax ? "Netto" : ""})
+                        {formatPrice(t1)} (+{displayT1ProfitEur}€ {showNetAfterTax ? "Netto" : ""})
                       </span>
                     </div>
                   </div>
 
                   {experienceMode === "beginner" ? (
                     <div className="mt-2 rounded-lg border border-emerald-500/20 bg-emerald-50/60 px-2.5 py-1.5 text-[11px] text-emerald-950 dark:border-emerald-500/25 dark:bg-emerald-950/30 dark:text-emerald-200">
-                      💡 <strong>Anti-Shakeout Schutz:</strong> Sobald die Aktie anspringt (+1R), ziehst du den Stop auf <strong>${cushionStop}</strong> (-{displayCushionLossEur}€ Mini-Verlust). So fliegst du bei einem normalen Rücksetzer nicht vor der großen Aufwärtsbewegung raus!
+                      💡 <strong>Anti-Shakeout Schutz:</strong> Sobald die Aktie anspringt (+1R), ziehst du den Stop auf <strong>{formatPrice(cushionStop)}</strong> (-{displayCushionLossEur}€ Mini-Verlust). So fliegst du bei einem normalen Rücksetzer nicht vor der großen Aufwärtsbewegung raus!
                     </div>
                   ) : (
                     <>
                       {setup.options_gex ? (
                         <div className="mt-2 text-[10px] font-normal text-slate-500">
-                          GEX: <span className="font-semibold text-slate-700 dark:text-slate-200">{setup.options_gex.regime}</span> &middot; Call Wall: ${setup.options_gex.call_wall} &middot; Put Wall: ${setup.options_gex.put_wall}
+                          GEX: <span className="font-semibold text-slate-700 dark:text-slate-200">{setup.options_gex.regime}</span> &middot; Call Wall: {formatPrice(Number(setup.options_gex.call_wall))} &middot; Put Wall: {formatPrice(Number(setup.options_gex.put_wall))}
                         </div>
                       ) : null}
                       {setup.volume_profile ? (
@@ -1589,14 +1591,14 @@ export default function EdgeDashboardPanel({
                   </div>
 
                   <div className="mt-2.5 flex items-baseline justify-between text-xs">
-                    <span className="text-slate-500">Kurs: <b className="font-semibold text-slate-900 dark:text-white">${last.toFixed(2)}</b></span>
-                    <span className="text-slate-500">Einstieg: ${entry.toFixed(2)}</span>
+                    <span className="text-slate-500">Kurs: <b className="font-semibold text-slate-900 dark:text-white">{formatPrice(last)}</b></span>
+                    <span className="text-slate-500">Einstieg: {formatPrice(entry)}</span>
                   </div>
 
                   {/* Progress bar to Target 1 */}
                   <div className="mt-2">
                     <div className="flex justify-between text-[10px] font-medium text-slate-500">
-                      <span>Ziel 1: ${t1.toFixed(2)}</span>
+                      <span>Ziel 1: {formatPrice(t1)}</span>
                       <span>{progressT1}%</span>
                     </div>
                     <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700">
@@ -1613,7 +1615,7 @@ export default function EdgeDashboardPanel({
                         ? "bg-emerald-500/15 text-emerald-800 dark:text-emerald-300"
                         : "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300"
                     }`}>
-                      {isT1Hit ? `🟢 BE Stop: $${stop.toFixed(2)}` : `🛡️ Stop: $${stop.toFixed(2)}`}
+                      {isT1Hit ? `🟢 BE Stop: ${formatPrice(stop)}` : `🛡️ Stop: ${formatPrice(stop)}`}
                     </span>
                     <button
                       type="button"

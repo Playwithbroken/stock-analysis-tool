@@ -7481,18 +7481,31 @@ async def get_stock_options_strategy(
     ticker: str,
     dte: int = Query(30, ge=1, le=365, description="Restlaufzeit in Tagen (DTE)"),
     shares: int = Query(100, ge=1, description="Anzahl gehaltener Aktien"),
-    custom_iv: Optional[float] = Query(None, ge=0.05, le=3.0, description="Implizite Volatilität")
+    custom_iv: Optional[float] = Query(None, ge=0.05, le=3.0, description="Implizite Volatilität"),
+    current_price: Optional[float] = Query(None, gt=0, description="Optionaler aktueller Kurs"),
 ):
     """
     Get Covered Call & Cash-Secured Put strategies with Black-Scholes pricing,
     Greeks, annualized yield, and POP.
     """
     from src.options_service import OptionsService
-    try:
-        fetcher = DataFetcher(ticker)
-        info = fetcher.info or {}
-        curr_price = float(info.get("currentPrice") or info.get("regularMarketPrice") or info.get("previousClose") or 100.0)
-    except Exception:
+    curr_price = float(current_price) if current_price and current_price > 0 else 0.0
+    if curr_price <= 0:
+        try:
+            fetcher = DataFetcher(ticker)
+            fast_price = fetcher.get_price_data_fast() or {}
+            curr_price = float(fast_price.get("current_price") or 0.0)
+            if curr_price <= 0:
+                info = fetcher.info or {}
+                curr_price = float(
+                    info.get("currentPrice")
+                    or info.get("regularMarketPrice")
+                    or info.get("previousClose")
+                    or 0.0
+                )
+        except Exception:
+            curr_price = 0.0
+    if curr_price <= 0:
         curr_price = 100.0
 
     result = OptionsService.get_stock_options_suite(

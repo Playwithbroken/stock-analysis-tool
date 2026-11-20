@@ -9,8 +9,10 @@ import {
   ChevronDown,
   ChevronUp,
   Layers,
-  RotateCcw
+  RotateCcw,
+  Info
 } from 'lucide-react';
+import { useCurrency } from '../context/CurrencyContext';
 
 export interface DCFValuationData {
   ticker: string;
@@ -26,6 +28,7 @@ export interface DCFValuationData {
   implied_growth_rate: number | null;
   inputs: {
     base_fcf: number;
+    reported_fcf?: number | null;
     base_fcf_source: string;
     fcf_is_estimated: boolean;
     fcf_growth_rate: number;
@@ -84,15 +87,6 @@ interface DCFValuationModelProps {
   currency?: string;
 }
 
-function formatLargeMoney(val: number, curr: string = 'USD'): string {
-  const abs = Math.abs(val);
-  const sign = val < 0 ? '-' : '';
-  if (abs >= 1e12) return `${sign}${(abs / 1e12).toFixed(2)} Bio. ${curr}`;
-  if (abs >= 1e9) return `${sign}${(abs / 1e9).toFixed(2)} Mrd. ${curr}`;
-  if (abs >= 1e6) return `${sign}${(abs / 1e6).toFixed(1)} Mio. ${curr}`;
-  return `${sign}${abs.toFixed(0)} ${curr}`;
-}
-
 export default function DCFValuationModel({
   initialData,
   ticker,
@@ -100,11 +94,12 @@ export default function DCFValuationModel({
   currentPrice = 0,
   currency = 'USD',
 }: DCFValuationModelProps) {
+  const { formatPrice, formatCompactMoney, convert, currencySymbol } = useCurrency();
   if (!initialData) return null;
 
   const rawInputs = initialData.inputs;
   const effectivePrice = initialData.current_price || currentPrice;
-  const effectiveCurrency = initialData.currency || currency;
+  const sourceCurrency = initialData.currency || currency || 'USD';
 
   // Interactive slider states initialized from initialData
   const [growthRate, setGrowthRate] = useState<number>(rawInputs.fcf_growth_rate);
@@ -112,12 +107,20 @@ export default function DCFValuationModel({
   const [terminalGrowth, setTerminalGrowth] = useState<number>(rawInputs.terminal_growth_rate);
   const [marginOfSafety, setMarginOfSafety] = useState<number>(initialData.margin_of_safety_pct / 100);
   const [projectionYears, setProjectionYears] = useState<number>(rawInputs.projection_years || 5);
+  const [useReportedFcf, setUseReportedFcf] = useState<boolean>(false);
   const [activeScenario, setActiveScenario] = useState<'bear' | 'base' | 'bull' | 'custom'>('base');
   const [showProjections, setShowProjections] = useState<boolean>(false);
 
+  const canCompareReportedFcf =
+    Boolean(rawInputs.fcf_is_estimated) &&
+    typeof rawInputs.reported_fcf === 'number' &&
+    Number.isFinite(rawInputs.reported_fcf) &&
+    rawInputs.reported_fcf > 0;
+  const activeBaseFcf = useReportedFcf && canCompareReportedFcf ? Number(rawInputs.reported_fcf) : rawInputs.base_fcf;
+
   // Client-side instant recalculation
   const calculatedModel = useMemo(() => {
-    const baseFcf = rawInputs.base_fcf;
+    const baseFcf = activeBaseFcf;
     const shares = rawInputs.shares_outstanding;
     const cash = rawInputs.cash;
     const debt = rawInputs.debt;
@@ -258,6 +261,7 @@ export default function DCFValuationModel({
     };
   }, [
     rawInputs,
+    activeBaseFcf,
     effectivePrice,
     growthRate,
     discountRate,
@@ -283,6 +287,7 @@ export default function DCFValuationModel({
     setTerminalGrowth(rawInputs.terminal_growth_rate);
     setMarginOfSafety(initialData.margin_of_safety_pct / 100);
     setProjectionYears(rawInputs.projection_years || 5);
+    setUseReportedFcf(false);
   };
 
   return (
@@ -310,6 +315,32 @@ export default function DCFValuationModel({
 
         {/* Action Controls */}
         <div className="flex flex-wrap items-center gap-2">
+          {/* 5J / 10J Projection Horizon Toggle */}
+          <div className="flex rounded-xl bg-slate-100 p-1 dark:bg-neutral-800" role="group" aria-label="Projektionszeitraum">
+            <button
+              type="button"
+              onClick={() => setProjectionYears(5)}
+              className={`rounded-lg px-2.5 py-1.5 text-xs font-bold transition-all ${
+                projectionYears === 5
+                  ? 'bg-white text-slate-900 shadow-sm dark:bg-neutral-700 dark:text-white'
+                  : 'text-slate-500 hover:text-slate-900 dark:text-neutral-400 dark:hover:text-white'
+              }`}
+            >
+              5J
+            </button>
+            <button
+              type="button"
+              onClick={() => setProjectionYears(10)}
+              className={`rounded-lg px-2.5 py-1.5 text-xs font-bold transition-all ${
+                projectionYears === 10
+                  ? 'bg-white text-slate-900 shadow-sm dark:bg-neutral-700 dark:text-white'
+                  : 'text-slate-500 hover:text-slate-900 dark:text-neutral-400 dark:hover:text-white'
+              }`}
+            >
+              10J
+            </button>
+          </div>
+
           <div className="flex rounded-xl bg-slate-100 p-1 dark:bg-neutral-800">
             <button
               onClick={() => applyScenario('bear')}
@@ -362,10 +393,10 @@ export default function DCFValuationModel({
           </div>
           <div className="mt-2 flex items-baseline gap-2">
             <span className="text-3xl font-extrabold text-slate-900 dark:text-white">
-              {calculatedModel.fairValue.toFixed(2)} {effectiveCurrency}
+              {formatPrice(calculatedModel.fairValue, undefined, sourceCurrency)}
             </span>
           </div>
-          <div className="mt-1 flex items-center gap-1.5 text-xs font-semibold">
+          <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs font-semibold">
             {calculatedModel.upsidePct >= 0 ? (
               <span className="flex items-center text-emerald-600 dark:text-emerald-400">
                 <TrendingUp className="mr-1 h-3.5 w-3.5" />+{calculatedModel.upsidePct}% Upside
@@ -375,7 +406,7 @@ export default function DCFValuationModel({
                 <TrendingDown className="mr-1 h-3.5 w-3.5" />{calculatedModel.upsidePct}% Downside
               </span>
             )}
-            <span className="text-slate-400">(Aktuell: {effectivePrice.toFixed(2)} {effectiveCurrency})</span>
+            <span className="text-slate-400">(Aktuell: {formatPrice(effectivePrice, undefined, sourceCurrency)})</span>
           </div>
         </div>
 
@@ -386,7 +417,7 @@ export default function DCFValuationModel({
             <ShieldCheck className="h-4 w-4 text-emerald-500" />
           </div>
           <div className="mt-2 text-3xl font-extrabold text-emerald-900 dark:text-emerald-200">
-            {calculatedModel.targetBuyPrice.toFixed(2)} {effectiveCurrency}
+            {formatPrice(calculatedModel.targetBuyPrice, undefined, sourceCurrency)}
           </div>
           <div className="mt-1 text-xs text-emerald-700/80 dark:text-emerald-300/80">
             Inkl. {(marginOfSafety * 100).toFixed(0)}% Sicherheitsabstand zum fairen Wert
@@ -417,22 +448,45 @@ export default function DCFValuationModel({
             <div className="text-xs font-medium opacity-90">{calculatedModel.verdictText}</div>
           </div>
           <div className="text-[11px] opacity-75">
-            Modell: 5-Jahres FCF-Projektion + Gordon Growth
+            Modell: {projectionYears}-Jahres FCF-Projektion + Gordon Growth
           </div>
         </div>
       </div>
 
       {/* Interactive Sliders Section */}
       <div className="mt-6 rounded-2xl border border-slate-200/80 bg-white/50 p-5 dark:border-neutral-800 dark:bg-neutral-900/40">
-        <div className="flex items-center justify-between border-b border-slate-100 pb-3 dark:border-neutral-800">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3 dark:border-neutral-800">
           <div className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-white">
             <Sliders className="h-4 w-4 text-emerald-500" />
             <span>Modell-Parameter interaktiv anpassen</span>
           </div>
           <span className="text-xs text-slate-500 dark:text-neutral-400">
-            Basis-FCF: {formatLargeMoney(rawInputs.base_fcf, effectiveCurrency)} ({rawInputs.base_fcf_source})
+            Basis-FCF: {formatCompactMoney(activeBaseFcf, sourceCurrency)} ({useReportedFcf && canCompareReportedFcf ? 'Offizieller TTM-FCF' : rawInputs.base_fcf_source})
           </span>
         </div>
+        {rawInputs.fcf_is_estimated && (
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/20 bg-amber-500/8 px-3 py-2 text-xs text-amber-800 dark:border-amber-500/25 dark:bg-amber-500/10 dark:text-amber-200">
+            <div className="flex items-start gap-2">
+              <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
+              <span>
+                Hinweis: Der ausgewiesene Free Cashflow
+                {typeof rawInputs.reported_fcf === 'number' && Number.isFinite(rawInputs.reported_fcf)
+                  ? ` (${formatCompactMoney(rawInputs.reported_fcf, sourceCurrency)})`
+                  : ''}{' '}
+                ist aktuell durch hohe Wachstums-Investitionen (CapEx) oder Sondereffekte verzerrt. Das Modell nutzt daher normalisierte Owner Earnings als realistische Bewertungsbasis.
+              </span>
+            </div>
+            {canCompareReportedFcf && (
+              <button
+                type="button"
+                onClick={() => setUseReportedFcf((prev) => !prev)}
+                className="shrink-0 rounded-lg border border-amber-500/30 bg-white/80 px-2.5 py-1 text-[11px] font-bold text-amber-800 transition hover:bg-white dark:bg-neutral-800 dark:text-amber-200 dark:hover:bg-neutral-700"
+              >
+                {useReportedFcf ? 'Owner Earnings nutzen' : 'Offiziellen FCF testen'}
+              </button>
+            )}
+          </div>
+        )}
 
         <div className="mt-4 grid gap-6 md:grid-cols-2 lg:grid-cols-4">
           {/* Slider: Growth Rate */}
@@ -620,7 +674,9 @@ export default function DCFValuationModel({
                               isCenter ? 'ring-2 ring-emerald-500 ring-offset-1 dark:ring-offset-neutral-900 shadow-sm' : ''
                             }`}
                           >
-                            <div className="text-xs font-extrabold">{cell.fair_value.toFixed(0)}</div>
+                            <div className="text-xs font-extrabold">
+                              {convert(cell.fair_value, sourceCurrency).toFixed(0)} {currencySymbol}
+                            </div>
                             <div className="text-[9px] opacity-80">
                               {cell.upside_pct > 0 ? '+' : ''}{cell.upside_pct}%
                             </div>
@@ -669,26 +725,26 @@ export default function DCFValuationModel({
                         Jahr {p.year} (t + {p.year})
                       </td>
                       <td className="py-2 font-mono text-slate-900 dark:text-white">
-                        {formatLargeMoney(p.fcf, effectiveCurrency)}
+                        {formatCompactMoney(p.fcf, sourceCurrency)}
                       </td>
                       <td className="py-2 font-mono text-slate-500">
                         {p.discount_factor.toFixed(4)}
                       </td>
                       <td className="py-2 text-right font-mono font-bold text-emerald-600 dark:text-emerald-400">
-                        {formatLargeMoney(p.pv, effectiveCurrency)}
+                        {formatCompactMoney(p.pv, sourceCurrency)}
                       </td>
                     </tr>
                   ))}
                   <tr className="bg-slate-50/50 font-bold dark:bg-neutral-800/30">
                     <td className="py-2">Terminal Value (Ewige Rente)</td>
                     <td className="py-2 font-mono">
-                      {formatLargeMoney(calculatedModel.terminalValue, effectiveCurrency)}
+                      {formatCompactMoney(calculatedModel.terminalValue, sourceCurrency)}
                     </td>
                     <td className="py-2 font-mono text-slate-500">
                       {Number((1.0 / Math.pow(1.0 + discountRate, projectionYears)).toFixed(4))}
                     </td>
                     <td className="py-2 text-right font-mono text-emerald-600 dark:text-emerald-400">
-                      {formatLargeMoney(calculatedModel.pvTerminalValue, effectiveCurrency)}
+                      {formatCompactMoney(calculatedModel.pvTerminalValue, sourceCurrency)}
                     </td>
                   </tr>
                 </tbody>
@@ -700,19 +756,19 @@ export default function DCFValuationModel({
               <div className="rounded-lg bg-slate-50 p-2.5 dark:bg-neutral-800/50">
                 <div className="text-slate-500 dark:text-neutral-400">Enterprise Value (EV)</div>
                 <div className="font-mono font-bold text-slate-900 dark:text-white">
-                  {formatLargeMoney(calculatedModel.enterpriseValue, effectiveCurrency)}
+                  {formatCompactMoney(calculatedModel.enterpriseValue, sourceCurrency)}
                 </div>
               </div>
               <div className="rounded-lg bg-slate-50 p-2.5 dark:bg-neutral-800/50">
                 <div className="text-slate-500 dark:text-neutral-400">Netto-Finanzschulden</div>
                 <div className="font-mono font-bold text-slate-900 dark:text-white">
-                  {formatLargeMoney(rawInputs.net_debt, effectiveCurrency)}
+                  {formatCompactMoney(rawInputs.net_debt, sourceCurrency)}
                 </div>
               </div>
               <div className="rounded-lg bg-slate-50 p-2.5 dark:bg-neutral-800/50">
                 <div className="text-slate-500 dark:text-neutral-400">Equity Value (Eigenkapital)</div>
                 <div className="font-mono font-bold text-slate-900 dark:text-white">
-                  {formatLargeMoney(calculatedModel.equityValue, effectiveCurrency)}
+                  {formatCompactMoney(calculatedModel.equityValue, sourceCurrency)}
                 </div>
               </div>
               <div className="rounded-lg bg-emerald-500/10 p-2.5 text-emerald-800 dark:text-emerald-300">

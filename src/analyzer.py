@@ -1772,44 +1772,74 @@ class StockAnalyzer:
         else:
             shares = float(shares)
 
-        # 2. Cash & Debt (Balance Sheet)
-        cash = float(fund.get("total_cash") or 0.0)
-        debt = float(fund.get("total_debt") or 0.0)
-        net_debt = debt - cash
+        # 2. Cash & Debt (Balance Sheet) + Financial Statement Fallbacks
+        statements = (fund.get("financial_statements") or {}).get("annual") or []
+        latest_annual = statements[0] if isinstance(statements, list) and statements else {}
+        prev_annual = statements[1] if isinstance(statements, list) and len(statements) > 1 else {}
 
-        # 3. Base Free Cash Flow (FCF_0)
+        cash = float(fund.get("total_cash") or latest_annual.get("cash") or 0.0)
+        debt = float(fund.get("total_debt") or latest_annual.get("total_debt") or 0.0)
+        net_debt = debt - cash
+        op_cf = float(fund.get("operating_cashflow") or latest_annual.get("operating_cashflow") or 0.0)
+        net_income = float(fund.get("net_income") or latest_annual.get("net_income") or 0.0)
+
+        # 3. Base Free Cash Flow (FCF_0) with Growth-CapEx / Owner-Earnings Normalization
         fcf_is_estimated = False
+        reported_fcf = fund.get("free_cashflow")
         if custom_base_fcf is not None and custom_base_fcf > 0:
             base_fcf = float(custom_base_fcf)
             fcf_source = "Benutzerdefinierter FCF"
         else:
-            raw_fcf = fund.get("free_cashflow")
-            if raw_fcf is None or raw_fcf <= 0:
-                statements = fund.get("financial_statements", {}).get("annual", [])
-                if statements and isinstance(statements, list):
-                    for st in statements:
-                        s_fcf = st.get("free_cashflow")
-                        if s_fcf and s_fcf > 0:
-                            raw_fcf = s_fcf
-                            break
-            if raw_fcf is not None and raw_fcf > 0:
+            raw_fcf = reported_fcf
+            fcf_from_ttm = raw_fcf is not None and raw_fcf > 0
+            if not fcf_from_ttm and isinstance(statements, list):
+                for st in statements:
+                    s_fcf = st.get("free_cashflow")
+                    if s_fcf and s_fcf > 0:
+                        raw_fcf = s_fcf
+                        break
+
+            # Detect CapEx-distorted FCF (e.g., hyperscalers plowing >70% of OCF into growth CapEx
+            # so headline FCF collapses near zero or negative despite massive OCF and Net Income).
+            is_capex_distorted = False
+            if not fcf_from_ttm and op_cf > 0 and (raw_fcf is None or raw_fcf < op_cf * 0.35):
+                is_capex_distorted = True
+            elif (
+                raw_fcf is not None
+                and raw_fcf > 0
+                and op_cf > 0
+                and raw_fcf < op_cf * 0.30
+                and (net_income <= 0 or raw_fcf < net_income * 0.45)
+            ):
+                is_capex_distorted = True
+
+            if raw_fcf is not None and raw_fcf > 0 and not is_capex_distorted:
                 base_fcf = float(raw_fcf)
-                fcf_source = "TTM Free Cashflow (Offiziell)"
+                fcf_source = "TTM Free Cashflow (Offiziell)" if fcf_from_ttm else "Jahres-Free-Cashflow (Offiziell)"
+            elif net_income > 0 and op_cf > 0:
+                base_fcf = min(op_cf * 0.70, max(net_income, op_cf * 0.55))
+                fcf_source = "Owner Earnings / Normalisierter FCF (CapEx-bereinigt)"
+                fcf_is_estimated = True
+            elif op_cf > 0:
+                base_fcf = op_cf * 0.65
+                fcf_source = "Geschätzt aus operativem Cashflow (65% Proxy)"
+                fcf_is_estimated = True
+            elif net_income > 0:
+                base_fcf = net_income * 0.85
+                fcf_source = "Geschätzt aus Jahresüberschuss (85% Proxy)"
+                fcf_is_estimated = True
+            elif raw_fcf is not None and raw_fcf > 0:
+                base_fcf = float(raw_fcf)
+                fcf_source = "Letzter positiver Jahres-FCF"
             else:
-                op_cf = fund.get("operating_cashflow")
-                if op_cf and op_cf > 0:
-                    base_fcf = float(op_cf) * 0.75
-                    fcf_source = "Geschätzt aus operativem Cashflow (75% Proxy)"
+                if current_price > 0 and shares > 0:
+                    base_fcf = (shares * current_price) * 0.035
+                    fcf_source = "Normalisierter FCF (3.5% Rendite-Proxy)"
                     fcf_is_estimated = True
                 else:
-                    if current_price > 0 and shares > 0:
-                        base_fcf = (shares * current_price) * 0.035
-                        fcf_source = "Normalisierter FCF (3.5% Rendite-Proxy)"
-                        fcf_is_estimated = True
-                    else:
-                        base_fcf = 1_000_000_000.0
-                        fcf_source = "Synthetischer Richtwert"
-                        fcf_is_estimated = True
+                    base_fcf = 1_000_000_000.0
+                    fcf_source = "Synthetischer Richtwert"
+                    fcf_is_estimated = True
 
         # 4. Discount Rate / WACC
         if discount_rate is not None and discount_rate > 0:
@@ -1827,11 +1857,26 @@ class StockAnalyzer:
         else:
             rev_g = fund.get("revenue_growth")
             earn_g = fund.get("earnings_growth")
-            valid = [x for x in [rev_g, earn_g] if x is not None and isinstance(x, (int, float))]
-            if valid:
-                g = round(min(max(sum(valid) / len(valid), 0.03), 0.25), 3)
+            annual_ni_grew = (
+                latest_annual.get("net_income") is not None
+                and prev_annual.get("net_income") is not None
+                and float(latest_annual["net_income"]) > float(prev_annual["net_income"]) > 0
+            )
+            if (
+                isinstance(rev_g, (int, float))
+                and rev_g > 0.03
+                and isinstance(earn_g, (int, float))
+                and earn_g < 0
+                and annual_ni_grew
+            ):
+                # Ignore single-quarter negative earnings noise when revenue and annual profit grew
+                g = round(min(max(float(rev_g), 0.03), 0.25), 3)
             else:
-                g = 0.08
+                valid = [x for x in [rev_g, earn_g] if x is not None and isinstance(x, (int, float))]
+                if valid:
+                    g = round(min(max(sum(valid) / len(valid), 0.03), 0.25), 3)
+                else:
+                    g = 0.08
 
         # 6. Terminal Growth Rate & Mos
         g_term = float(terminal_growth_rate if terminal_growth_rate is not None else 0.025)
@@ -2022,6 +2067,7 @@ class StockAnalyzer:
             "implied_growth_rate": round(implied_growth * 100.0, 1) if implied_growth is not None else None,
             "inputs": {
                 "base_fcf": round(base_fcf, 0),
+                "reported_fcf": round(float(reported_fcf), 0) if reported_fcf is not None else None,
                 "base_fcf_source": fcf_source,
                 "fcf_is_estimated": fcf_is_estimated,
                 "fcf_growth_rate": round(g, 3),

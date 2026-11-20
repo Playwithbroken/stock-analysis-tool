@@ -1026,7 +1026,7 @@ export default function PriceChart({ ticker, onStatsUpdate }: PriceChartProps) {
                           stroke="#d97706"
                           strokeWidth={1.8}
                           strokeDasharray="4 4"
-                          label={{ value: `POC: $${edgeOverlay.poc}`, fill: "#d97706", fontSize: 10, position: "insideRight" }}
+                          label={{ value: `POC: ${formatPrice(edgeOverlay.poc)}`, fill: "#d97706", fontSize: 10, position: "insideRight" }}
                         />
                       ) : null}
                       {edgeOverlay.vah ? (
@@ -1035,7 +1035,7 @@ export default function PriceChart({ ticker, onStatsUpdate }: PriceChartProps) {
                           stroke="#059669"
                           strokeWidth={1.2}
                           strokeDasharray="2 2"
-                          label={{ value: `VAH: $${edgeOverlay.vah}`, fill: "#059669", fontSize: 9, position: "insideRight" }}
+                          label={{ value: `VAH: ${formatPrice(edgeOverlay.vah)}`, fill: "#059669", fontSize: 9, position: "insideRight" }}
                         />
                       ) : null}
                       {edgeOverlay.val ? (
@@ -1044,7 +1044,7 @@ export default function PriceChart({ ticker, onStatsUpdate }: PriceChartProps) {
                           stroke="#dc2626"
                           strokeWidth={1.2}
                           strokeDasharray="2 2"
-                          label={{ value: `VAL: $${edgeOverlay.val}`, fill: "#dc2626", fontSize: 9, position: "insideRight" }}
+                          label={{ value: `VAL: ${formatPrice(edgeOverlay.val)}`, fill: "#dc2626", fontSize: 9, position: "insideRight" }}
                         />
                       ) : null}
                       {edgeOverlay.call_wall ? (
@@ -1053,7 +1053,7 @@ export default function PriceChart({ ticker, onStatsUpdate }: PriceChartProps) {
                           stroke="#7c3aed"
                           strokeWidth={1.6}
                           strokeDasharray="5 3"
-                          label={{ value: `Call Wall: $${edgeOverlay.call_wall}`, fill: "#7c3aed", fontSize: 10, position: "insideRight" }}
+                          label={{ value: `Call Wall: ${formatPrice(edgeOverlay.call_wall)}`, fill: "#7c3aed", fontSize: 10, position: "insideRight" }}
                         />
                       ) : null}
                       {edgeOverlay.put_wall ? (
@@ -1062,7 +1062,7 @@ export default function PriceChart({ ticker, onStatsUpdate }: PriceChartProps) {
                           stroke="#2563eb"
                           strokeWidth={1.6}
                           strokeDasharray="5 3"
-                          label={{ value: `Put Wall: $${edgeOverlay.put_wall}`, fill: "#2563eb", fontSize: 10, position: "insideRight" }}
+                          label={{ value: `Put Wall: ${formatPrice(edgeOverlay.put_wall)}`, fill: "#2563eb", fontSize: 10, position: "insideRight" }}
                         />
                       ) : null}
                       {edgeOverlay.earnings_avwap ? (
@@ -1071,7 +1071,7 @@ export default function PriceChart({ ticker, onStatsUpdate }: PriceChartProps) {
                           stroke="#8b5cf6"
                           strokeWidth={1.4}
                           strokeDasharray="4 4"
-                          label={{ value: `Earnings AVWAP: $${edgeOverlay.earnings_avwap}`, fill: "#8b5cf6", fontSize: 9, position: "insideRight" }}
+                          label={{ value: `Earnings AVWAP: ${formatPrice(edgeOverlay.earnings_avwap)}`, fill: "#8b5cf6", fontSize: 9, position: "insideRight" }}
                         />
                       ) : null}
                       {edgeOverlay.ytd_avwap ? (
@@ -1080,7 +1080,7 @@ export default function PriceChart({ ticker, onStatsUpdate }: PriceChartProps) {
                           stroke="#06b6d4"
                           strokeWidth={1.4}
                           strokeDasharray="3 3"
-                          label={{ value: `YTD AVWAP: $${edgeOverlay.ytd_avwap}`, fill: "#06b6d4", fontSize: 9, position: "insideRight" }}
+                          label={{ value: `YTD AVWAP: ${formatPrice(edgeOverlay.ytd_avwap)}`, fill: "#06b6d4", fontSize: 9, position: "insideRight" }}
                         />
                       ) : null}
                       {edgeOverlay.fvg_high ? (
@@ -1089,7 +1089,7 @@ export default function PriceChart({ ticker, onStatsUpdate }: PriceChartProps) {
                           stroke="#10b981"
                           strokeWidth={1.2}
                           strokeDasharray="2 2"
-                          label={{ value: `FVG Top: $${edgeOverlay.fvg_high}`, fill: "#10b981", fontSize: 9, position: "insideRight" }}
+                          label={{ value: `FVG Top: ${formatPrice(edgeOverlay.fvg_high)}`, fill: "#10b981", fontSize: 9, position: "insideRight" }}
                         />
                       ) : null}
                       {edgeOverlay.fvg_low ? (
@@ -1098,7 +1098,7 @@ export default function PriceChart({ ticker, onStatsUpdate }: PriceChartProps) {
                           stroke="#10b981"
                           strokeWidth={1.2}
                           strokeDasharray="2 2"
-                          label={{ value: `FVG Demand: $${edgeOverlay.fvg_low}`, fill: "#10b981", fontSize: 9, position: "insideRight" }}
+                          label={{ value: `FVG Demand: ${formatPrice(edgeOverlay.fvg_low)}`, fill: "#10b981", fontSize: 9, position: "insideRight" }}
                         />
                       ) : null}
                     </>

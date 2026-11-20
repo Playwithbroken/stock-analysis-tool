@@ -896,8 +896,74 @@ h6,
 }
 
 [data-theme="dark"] .bg-slate-50,
-[data-theme="dark"] .bg-slate-100 {
-  background-color: rgba(38, 38, 42, 0.65) !important;
+[data-theme="dark"] .bg-slate-50\/50,
+[data-theme="dark"] .bg-slate-50\/70,
+[data-theme="dark"] .bg-slate-50\/80,
+[data-theme="dark"] .bg-slate-50\/90,
+[data-theme="dark"] .bg-slate-100,
+[data-theme="dark"] .bg-slate-100\/70,
+[data-theme="dark"] .bg-slate-100\/80,
+[data-theme="dark"] .bg-slate-100\/90,
+[data-theme="dark"] .bg-slate-200,
+[data-theme="dark"] .bg-slate-200\/60,
+[data-theme="dark"] .bg-slate-200\/70,
+[data-theme="dark"] .bg-slate-200\/80,
+[data-theme="dark"] .bg-neutral-50,
+[data-theme="dark"] .bg-neutral-100,
+[data-theme="dark"] .bg-neutral-200,
+[data-theme="dark"] .bg-gray-50,
+[data-theme="dark"] .bg-gray-100,
+[data-theme="dark"] .bg-gray-200 {
+  background-color: rgba(38, 38, 42, 0.78) !important;
+}
+
+[data-theme="dark"] .bg-emerald-50,
+[data-theme="dark"] .bg-emerald-50\/60,
+[data-theme="dark"] .bg-emerald-50\/70,
+[data-theme="dark"] .bg-emerald-50\/80,
+[data-theme="dark"] .bg-emerald-100,
+[data-theme="dark"] .bg-emerald-100\/80 {
+  background-color: rgba(16, 185, 129, 0.14) !important;
+}
+
+[data-theme="dark"] .bg-amber-50,
+[data-theme="dark"] .bg-amber-50\/60,
+[data-theme="dark"] .bg-amber-50\/70,
+[data-theme="dark"] .bg-amber-50\/80,
+[data-theme="dark"] .bg-amber-100,
+[data-theme="dark"] .bg-amber-100\/80 {
+  background-color: rgba(245, 158, 11, 0.14) !important;
+}
+
+[data-theme="dark"] .bg-red-50,
+[data-theme="dark"] .bg-red-50\/70,
+[data-theme="dark"] .bg-red-50\/80,
+[data-theme="dark"] .bg-red-100,
+[data-theme="dark"] .bg-rose-50,
+[data-theme="dark"] .bg-rose-50\/70,
+[data-theme="dark"] .bg-rose-50\/80,
+[data-theme="dark"] .bg-rose-100 {
+  background-color: rgba(244, 63, 94, 0.14) !important;
+}
+
+[data-theme="dark"] .bg-blue-50,
+[data-theme="dark"] .bg-blue-50\/70,
+[data-theme="dark"] .bg-blue-50\/80,
+[data-theme="dark"] .bg-blue-100,
+[data-theme="dark"] .bg-sky-50,
+[data-theme="dark"] .bg-sky-50\/70,
+[data-theme="dark"] .bg-sky-50\/80,
+[data-theme="dark"] .bg-sky-100 {
+  background-color: rgba(56, 189, 248, 0.14) !important;
+}
+
+[data-theme="dark"] .bg-indigo-50,
+[data-theme="dark"] .bg-indigo-50\/70,
+[data-theme="dark"] .bg-indigo-50\/80,
+[data-theme="dark"] .bg-indigo-100,
+[data-theme="dark"] .bg-violet-50,
+[data-theme="dark"] .bg-violet-100 {
+  background-color: rgba(99, 102, 241, 0.14) !important;
 }
 
 [data-theme="dark"] .bg-\[\#edf2f8\],
@@ -961,7 +1027,12 @@ h6,
 
 [data-theme="dark"] .bg-\[\#101114\] {
   background-color: #ffffff !important;
-  color: #000000 !important;
+  color: #090a0f !important;
+}
+[data-theme="dark"] .bg-\[\#101114\] *,
+[data-theme="dark"] .dark\:bg-white,
+[data-theme="dark"] .dark\:bg-white * {
+  color: #090a0f !important;
 }
 [data-theme="dark"] .bg-\[\#101114\] + div .text-slate-900,
 [data-theme="dark"] .bg-\[\#101114\] + div .text-lg {
@@ -1065,8 +1136,11 @@ h6,
 
 [data-theme="dark"] .hover\:bg-white:hover,
 [data-theme="dark"] .hover\:bg-white\/80:hover,
-[data-theme="dark"] .hover\:bg-slate-50:hover {
-  background-color: rgba(44, 44, 46, 0.85) !important;
+[data-theme="dark"] .hover\:bg-slate-50:hover,
+[data-theme="dark"] .hover\:bg-slate-100:hover,
+[data-theme="dark"] .hover\:bg-slate-200:hover,
+[data-theme="dark"] .hover\:bg-slate-200\/80:hover {
+  background-color: rgba(48, 48, 54, 0.9) !important;
 }
 
 [data-theme="dark"] input,
@@ -1283,6 +1357,22 @@ h6,
 [data-theme="dark"] .surface-panel .text-neutral-800,
 [data-theme="dark"] .surface-panel .text-neutral-900 {
   color: #ffffff !important;
+}
+
+/* Guarantee dark legible text inside intentionally bright white CTA/active buttons in dark mode */
+[data-theme="dark"] .bg-\[var\(--accent\)\],
+[data-theme="dark"] .bg-\[var\(--accent\)\] *,
+[data-theme="dark"] .bg-\[var\(--accent-strong\)\],
+[data-theme="dark"] .bg-\[var\(--accent-strong\)\] *,
+[data-theme="dark"] .surface-panel .bg-\[var\(--accent\)\],
+[data-theme="dark"] .surface-panel .bg-\[var\(--accent\)\] *,
+[data-theme="dark"] .surface-panel .bg-\[var\(--accent-strong\)\],
+[data-theme="dark"] .surface-panel .bg-\[var\(--accent-strong\)\] *,
+[data-theme="dark"] .surface-panel .bg-\[\#101114\],
+[data-theme="dark"] .surface-panel .bg-\[\#101114\] *,
+[data-theme="dark"] .surface-panel .dark\:bg-white,
+[data-theme="dark"] .surface-panel .dark\:bg-white * {
+  color: #090a0f !important;
 }
 
 /* Light mode contrast enhancements so gray text on white/canvas never washes out */

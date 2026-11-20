@@ -11,6 +11,7 @@ import {
   ChevronRight,
   UserCheck
 } from 'lucide-react';
+import { useCurrency } from '../context/CurrencyContext';
 
 export interface SuperinvestorMatch {
   investor_id: string;
@@ -71,22 +72,15 @@ interface InsiderSuperinvestorRadarProps {
   currency?: string;
 }
 
-function formatLargeMoney(val: number, curr: string = 'USD'): string {
-  const abs = Math.abs(val);
-  const sign = val < 0 ? '-' : '';
-  if (abs >= 1e9) return `${sign}${(abs / 1e9).toFixed(2)} Mrd. ${curr}`;
-  if (abs >= 1e6) return `${sign}${(abs / 1e6).toFixed(1)} Mio. ${curr}`;
-  if (abs >= 1e3) return `${sign}${(abs / 1e3).toFixed(0)} Tsd. ${curr}`;
-  return `${sign}${abs.toFixed(0)} ${curr}`;
-}
-
 export default function InsiderSuperinvestorRadar({
   data,
   ticker,
   companyName,
   currency = 'USD',
 }: InsiderSuperinvestorRadarProps) {
+  const { formatPrice, formatCompactMoney } = useCurrency();
   const [activeTab, setActiveTab] = useState<'superinvestors' | 'insiders' | 'institutions'>('superinvestors');
+  const sourceCurrency = currency || 'USD';
 
   if (!data) return null;
 
@@ -280,7 +274,7 @@ export default function InsiderSuperinvestorRadar({
                 Käufe durch Vorstand ({summary.buy_count} Deals)
               </div>
               <div className="mt-1 text-xl font-extrabold text-emerald-900 dark:text-emerald-200">
-                +{formatLargeMoney(summary.total_buy_value, currency)}
+                +{formatCompactMoney(summary.total_buy_value, sourceCurrency)}
               </div>
             </div>
 
@@ -289,7 +283,7 @@ export default function InsiderSuperinvestorRadar({
                 Verkäufe ({summary.sell_count} Deals)
               </div>
               <div className="mt-1 text-xl font-extrabold text-slate-900 dark:text-white">
-                -{formatLargeMoney(summary.total_sell_value, currency)}
+                -{formatCompactMoney(summary.total_sell_value, sourceCurrency)}
               </div>
             </div>
           </div>
@@ -331,7 +325,7 @@ export default function InsiderSuperinvestorRadar({
                         {t.shares > 0 ? t.shares.toLocaleString('de-DE') : '-'}
                       </td>
                       <td className="p-3 text-right font-mono text-slate-600 dark:text-neutral-400">
-                        {t.price_per_share ? `${t.price_per_share.toFixed(2)} ${currency}` : '-'}
+                        {t.price_per_share ? formatPrice(t.price_per_share, undefined, sourceCurrency) : '-'}
                       </td>
                       <td className={`p-3 text-right font-mono font-bold ${
                         t.is_purchase
@@ -340,7 +334,7 @@ export default function InsiderSuperinvestorRadar({
                           ? 'text-slate-800 dark:text-neutral-200'
                           : 'text-slate-500'
                       }`}>
-                        {t.value > 0 ? `${formatLargeMoney(t.value, currency)}` : '-'}
+                        {t.value > 0 ? formatCompactMoney(t.value, sourceCurrency) : '-'}
                       </td>
                     </tr>
                   ))}
@@ -382,7 +376,7 @@ export default function InsiderSuperinvestorRadar({
                   <div className="mt-1 flex items-baseline justify-between text-xs">
                     <span className="text-slate-500 dark:text-neutral-400">Gegenwert:</span>
                     <span className="font-mono font-semibold text-slate-800 dark:text-neutral-200">
-                      {formatLargeMoney(inst.value, currency)}
+                      {formatCompactMoney(inst.value, sourceCurrency)}
                     </span>
                   </div>
 

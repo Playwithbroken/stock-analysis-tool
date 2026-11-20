@@ -44,6 +44,8 @@ interface ETFComparisonProps {
   onSelectTicker?: (ticker: string) => void;
 }
 
+import { useCurrency } from "../context/CurrencyContext";
+
 const COLORS = [
   "#0f766e",
   "#0d9488",
@@ -61,12 +63,8 @@ export default function ETFComparison({
   analysis,
   onSelectTicker,
 }: ETFComparisonProps) {
-  const formatCurrency = (value: number) => {
-    if (value >= 1e12) return `$${(value / 1e12).toFixed(2)}T`;
-    if (value >= 1e9) return `$${(value / 1e9).toFixed(2)}B`;
-    if (value >= 1e6) return `$${(value / 1e6).toFixed(2)}M`;
-    return `$${value.toLocaleString()}`;
-  };
+  const { formatCompactMoney } = useCurrency();
+  const formatCurrency = (value: number) => formatCompactMoney(value, "USD");
 
   const pieData = analysis.holdings.map((h) => ({
     name: h.symbol,

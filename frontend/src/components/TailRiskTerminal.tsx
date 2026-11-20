@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { useCurrency } from "../context/CurrencyContext";
 import {
   ShieldAlert,
   AlertOctagon,
@@ -105,6 +106,7 @@ export default function TailRiskTerminal({
   onAnalyzeStock,
   onClose
 }: TailRiskTerminalProps) {
+  const { formatPrice } = useCurrency();
   const [data, setData] = useState<TailRiskResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [timeframe, setTimeframe] = useState<"1y" | "3y" | "5y">("1y");
@@ -158,7 +160,7 @@ export default function TailRiskTerminal({
   }
 
   const formatEur = (val: number) => {
-    return new Intl.NumberFormat("de-DE", { style: "currency", currency: "EUR" }).format(val);
+    return formatPrice(val, undefined, "EUR");
   };
 
   const ulcerBadge =

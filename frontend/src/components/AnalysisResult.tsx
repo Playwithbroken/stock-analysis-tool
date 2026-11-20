@@ -50,13 +50,10 @@ interface SuitabilityCheck {
 // Helper functions
 const formatBigNumber = (
   value: number | null | undefined,
-  currencyHelper: (val: number) => string,
+  compactMoneyHelper: (val: number) => string,
 ): string => {
-  if (value == null) return "N/A";
-  if (Math.abs(value) >= 1e12) return `${(value / 1e12).toFixed(2)}T`;
-  if (Math.abs(value) >= 1e9) return `${(value / 1e9).toFixed(2)}B`;
-  if (Math.abs(value) >= 1e6) return `${(value / 1e6).toFixed(2)}M`;
-  return currencyHelper(value);
+  if (value == null || !Number.isFinite(value)) return "N/A";
+  return compactMoneyHelper(value);
 };
 
 const formatPercent = (value: number | null | undefined): string => {
@@ -193,7 +190,39 @@ export default function AnalysisResult({
     changePct: number;
     label: string;
   } | null>(null);
-  const { formatPrice } = useCurrency();
+  const { formatPrice, formatCompactMoney } = useCurrency();
+  const sourceCurrency = data.price_data?.currency || "USD";
+  const formatStockPrice = (val: number) => formatPrice(val, undefined, sourceCurrency);
+  const formatStockCompact = (val: number) => formatCompactMoney(val, sourceCurrency);
+  const formatFindingValue = (raw: unknown): string => {
+    const localized = localizeAnalysisText(String(raw ?? ""));
+    // Match e.g. "257.37 USD" or "257.37 EUR"
+    const trailingCurrencyMatch = localized.match(/^(-?\d+(?:[.,]\d+)?)\s*(USD|EUR)$/i);
+    if (trailingCurrencyMatch) {
+      const num = Number(trailingCurrencyMatch[1].replace(",", "."));
+      if (Number.isFinite(num)) {
+        return formatPrice(num, undefined, trailingCurrencyMatch[2].toUpperCase());
+      }
+    }
+    // Match e.g. "$34732M negative FCF" or "$12.5B ..."
+    return localized.replace(/\$(-?\d+(?:[.,]\d+)?)\s*([TBMK])?\b/gi, (_m, numStr, suffix) => {
+      const num = Number(String(numStr).replace(",", "."));
+      if (!Number.isFinite(num)) return _m;
+      const mult =
+        suffix?.toUpperCase() === "T"
+          ? 1e12
+          : suffix?.toUpperCase() === "B"
+            ? 1e9
+            : suffix?.toUpperCase() === "M"
+              ? 1e6
+              : suffix?.toUpperCase() === "K"
+                ? 1e3
+                : 1;
+      return mult > 1
+        ? formatCompactMoney(num * mult, "USD")
+        : formatPrice(num, undefined, "USD");
+    });
+  };
   const { quotes: realtimeQuotes, connected: realtimeConnected } = useRealtimeFeed([data.ticker], true);
 
   const handleStatsUpdate = React.useCallback((
@@ -521,7 +550,7 @@ export default function AnalysisResult({
       body: [
         [
           "Marktkapitalisierung",
-          formatBigNumber(fundamentals?.market_cap, formatPrice),
+          formatBigNumber(fundamentals?.market_cap, formatStockCompact),
           fundamentals?.market_cap > 100e9 ? "Sehr großes Unternehmen" : "Etabliertes Unternehmen",
         ],
         [
@@ -680,7 +709,7 @@ export default function AnalysisResult({
                 </button>
                 <div className="rounded-xl border border-black/8 bg-white/70 px-4 py-3 text-left dark:border-white/10 dark:bg-white/5">
                   <div className="text-2xl font-bold text-slate-900 sm:text-3xl dark:text-white">
-                    {formatPrice(liveQuote?.price ?? price_data?.current_price)}
+                    {formatStockPrice(liveQuote?.price ?? price_data?.current_price)}
                   </div>
                   <div
                     className={`text-base sm:text-lg ${(chartStats?.changePct ?? price_data?.change_1y ?? 0) >= 0 ? "text-emerald-700 dark:text-emerald-400" : "text-red-700 dark:text-red-400"}`}
@@ -964,6 +993,8 @@ export default function AnalysisResult({
           <OptionsIncomeScanner
             ticker={data.ticker}
             currentPrice={data.price_data?.current_price}
+            currency={data.price_data?.currency}
+            defaultIvPct={data.volatility?.volatility_annual}
           />
 
           <section className="surface-panel rounded-[2rem] p-5 sm:p-7">
@@ -1023,7 +1054,7 @@ export default function AnalysisResult({
                 <MetricCard label="Revenue Growth" value={formatRatioPercent(fundamentals?.revenue_growth)} trend={(fundamentals?.revenue_growth || 0) >= 0 ? "up" : "down"} />
                 <MetricCard label="FCF Yield" value={formatPercent(fcfYield)} trend={(fcfYield || 0) >= 0 ? "up" : "down"} />
                 <MetricCard label="Analyst Upside" value={formatPercent(analystUpside)} trend={(analystUpside || 0) >= 0 ? "up" : "down"} />
-                <MetricCard label="Net Debt" value={formatBigNumber(netDebt, formatPrice)} />
+                <MetricCard label="Net Debt" value={formatBigNumber(netDebt, formatStockCompact)} />
               </div>
             </div>
 
@@ -1083,7 +1114,7 @@ export default function AnalysisResult({
           <div className="analysis-secondary-grid grid grid-cols-2 gap-3 md:grid-cols-4 md:gap-4">
             <MetricCard
               label="Market Cap"
-              value={formatBigNumber(fundamentals?.market_cap, formatPrice)}
+              value={formatBigNumber(fundamentals?.market_cap, formatStockCompact)}
               info="Börsenwert"
             />
             <MetricCard
@@ -1235,7 +1266,7 @@ export default function AnalysisResult({
               <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-6">
                 <MetricCard
                   label="Umsatz"
-                  value={formatBigNumber(latestAnnual?.revenue, formatPrice)}
+                  value={formatBigNumber(latestAnnual?.revenue, formatStockCompact)}
                   info={latestAnnual?.period}
                 />
                 <MetricCard
@@ -1282,12 +1313,12 @@ export default function AnalysisResult({
                     {annualFinancials.slice(0, 5).map((row: any) => (
                       <tr key={row.period} className="border-b border-black/5 text-slate-700 dark:border-white/5 dark:text-neutral-300">
                         <td className="py-3 pr-4 font-bold text-slate-900 dark:text-white">{row.period}</td>
-                        <td className="py-3 pr-4 font-mono">{formatBigNumber(row.revenue, formatPrice)}</td>
+                        <td className="py-3 pr-4 font-mono">{formatBigNumber(row.revenue, formatStockCompact)}</td>
                         <td className="py-3 pr-4 font-mono">{formatRatioPercent(row.gross_margin)}</td>
                         <td className="py-3 pr-4 font-mono">{formatRatioPercent(row.operating_margin)}</td>
-                        <td className="py-3 pr-4 font-mono">{formatBigNumber(row.net_income, formatPrice)}</td>
-                        <td className="py-3 pr-4 font-mono">{formatBigNumber(row.free_cashflow, formatPrice)}</td>
-                        <td className="py-3 pr-4 font-mono">{formatBigNumber(row.net_debt, formatPrice)}</td>
+                        <td className="py-3 pr-4 font-mono">{formatBigNumber(row.net_income, formatStockCompact)}</td>
+                        <td className="py-3 pr-4 font-mono">{formatBigNumber(row.free_cashflow, formatStockCompact)}</td>
+                        <td className="py-3 pr-4 font-mono">{formatBigNumber(row.net_debt, formatStockCompact)}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -1366,7 +1397,7 @@ export default function AnalysisResult({
                         <span
                           className={`font-medium ${finding.rating?.includes("positive") ? "text-emerald-700" : finding.rating?.includes("negative") ? "text-red-700" : "text-slate-600"}`}
                         >
-                          {localizeAnalysisText(finding.value)}
+                          {formatFindingValue(finding.value)}
                         </span>
                       </div>
                     ))}

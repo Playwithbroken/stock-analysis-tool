@@ -3,12 +3,19 @@ import { fetchJsonWithRetry } from "../lib/api";
 
 type Currency = "USD" | "EUR";
 
+function normalizeSourceCurrency(from?: string): Currency {
+  const upper = (from || "USD").trim().toUpperCase();
+  return upper === "EUR" ? "EUR" : "USD";
+}
+
 interface CurrencyContextType {
   currency: Currency;
+  currencySymbol: "$" | "€";
   setCurrency: (c: Currency) => void;
   exchangeRate: number; // 1 USD = X EUR
-  convert: (amount: number, from?: "USD" | "EUR") => number;
-  formatPrice: (amount: number, forceCurrency?: Currency) => string;
+  convert: (amount: number, from?: string) => number;
+  formatPrice: (amount: number, forceCurrency?: Currency, fromCurrency?: string) => string;
+  formatCompactMoney: (amount: number, fromCurrency?: string) => string;
 }
 
 const CurrencyContext = createContext<CurrencyContextType | undefined>(undefined);
@@ -60,31 +67,55 @@ export const CurrencyProvider: React.FC<{ children: ReactNode }> = ({ children }
   }, []);
 
   const value = useMemo(() => {
-    const convert = (amount: number, from: "USD" | "EUR" = "USD"): number => {
-      if (!amount) return 0;
-      if (currency === from) return amount;
+    const currencySymbol: "$" | "€" = currency === "EUR" ? "€" : "$";
 
-      if (from === "USD" && currency === "EUR") {
+    const convert = (amount: number, from: string = "USD"): number => {
+      if (!Number.isFinite(amount) || !amount) return 0;
+      const source = normalizeSourceCurrency(from);
+      if (currency === source) return amount;
+
+      if (source === "USD" && currency === "EUR") {
         return amount * exchangeRate;
-      } else if (from === "EUR" && currency === "USD") {
+      }
+      if (source === "EUR" && currency === "USD") {
         return amount / exchangeRate;
       }
       return amount;
     };
 
-    const formatPrice = (amount: number, forceCurrency?: Currency): string => {
+    const formatPrice = (amount: number, forceCurrency?: Currency, fromCurrency: string = "USD"): string => {
+      const safeAmount = Number.isFinite(amount) ? amount : 0;
       const activeCurrency = forceCurrency || currency;
-      const value = activeCurrency === "EUR" ? amount * exchangeRate : amount;
+      const source = normalizeSourceCurrency(fromCurrency);
+      let converted = safeAmount;
+      if (source === "USD" && activeCurrency === "EUR") {
+        converted = safeAmount * exchangeRate;
+      } else if (source === "EUR" && activeCurrency === "USD") {
+        converted = safeAmount / exchangeRate;
+      }
 
       return new Intl.NumberFormat("de-DE", {
         style: "currency",
         currency: activeCurrency,
         minimumFractionDigits: 2,
         maximumFractionDigits: 2,
-      }).format(value);
+      }).format(converted);
     };
 
-    return { currency, setCurrency, exchangeRate, convert, formatPrice };
+    const formatCompactMoney = (amount: number, fromCurrency: string = "USD"): string => {
+      if (!Number.isFinite(amount)) return "—";
+      const converted = convert(amount, fromCurrency);
+      const abs = Math.abs(converted);
+      const sign = converted < 0 ? "-" : "";
+      const sym = currencySymbol;
+      if (abs >= 1e12) return `${sign}${(abs / 1e12).toLocaleString("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} Bio. ${sym}`;
+      if (abs >= 1e9) return `${sign}${(abs / 1e9).toLocaleString("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} Mrd. ${sym}`;
+      if (abs >= 1e6) return `${sign}${(abs / 1e6).toLocaleString("de-DE", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} Mio. ${sym}`;
+      if (abs >= 1e3) return `${sign}${(abs / 1e3).toLocaleString("de-DE", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} Tsd. ${sym}`;
+      return formatPrice(amount, currency, fromCurrency);
+    };
+
+    return { currency, currencySymbol, setCurrency, exchangeRate, convert, formatPrice, formatCompactMoney };
   }, [currency, exchangeRate]);
 
   return (

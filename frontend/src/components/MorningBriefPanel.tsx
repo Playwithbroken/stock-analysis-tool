@@ -760,7 +760,6 @@ export default function MorningBriefPanel({
             ) : null}
           </div>
         ) : null}
-        </div>
       </section>
 
       {!decisionAllowed ? (

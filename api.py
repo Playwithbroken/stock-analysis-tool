@@ -3891,14 +3891,17 @@ async def get_history(ticker: str, period: str = "1mo", interval: str = "1d") ->
     # Versioned keys exclude older cross-period and synthetic snapshot entries.
     cache_key = f"history:v2:{normalized_ticker}:{period}:{interval}"
     last_good_key = f"history:v2:lastgood:{normalized_ticker}:{period}:{interval}"
-    cached = _cache_get(cache_key, int(os.getenv("HISTORY_CACHE_TTL_SECONDS", "180")))
+    default_ttl = 12 if interval == "1m" else (30 if interval == "5m" else int(os.getenv("HISTORY_CACHE_TTL_SECONDS", "180")))
+    cached = _cache_get(cache_key, default_ttl)
     if cached is not None:
         return convert_numpy_types(cached)
 
     attempts: List[tuple[str, str]] = [
         (period, interval),
     ]
-    if period == "1y" and interval == "1d":
+    if period == "1d" and interval == "1m":
+        attempts.extend([("1d", "2m"), ("1d", "5m")])
+    elif period == "1y" and interval == "1d":
         attempts.append(("1y", "1wk"))
     elif period == "5y" and interval == "1wk":
         attempts.append(("5y", "1mo"))

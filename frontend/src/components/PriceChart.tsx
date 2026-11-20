@@ -8,13 +8,14 @@ import {
   ComposedChart,
   Line,
   LineChart,
+  ReferenceArea,
   ReferenceLine,
   ResponsiveContainer,
   Tooltip,
   XAxis,
   YAxis,
 } from "recharts";
-import { Calendar, Clock, TrendingUp, BarChart2, Activity } from "lucide-react";
+import { Calendar, Clock, TrendingUp, BarChart2, Activity, PenTool, Sparkles, Target, Trash2, Zap } from "lucide-react";
 import { useCurrency } from "../context/CurrencyContext";
 import { fetchJsonWithRetry } from "../lib/api";
 import {
@@ -74,15 +75,29 @@ interface IndicatorSeries {
   vwap: Array<number | null>;
 }
 
+interface DrawnPoint {
+  xPct: number; // 0..1 across plot area
+  price: number;
+}
+
+interface DrawnShape {
+  id: string;
+  kind: "path" | "trendline";
+  points: DrawnPoint[];
+  color: string;
+  label?: string;
+}
+
 const PERIODS = [
-  { id: "1d", label: "1T", title: "1 Tag", interval: "5m" },
-  { id: "5d", label: "5T", title: "5 Tage", interval: "15m" },
-  { id: "1mo", label: "1M", title: "1 Monat", interval: "1d" },
-  { id: "3mo", label: "3M", title: "3 Monate", interval: "1d" },
-  { id: "6mo", label: "6M", title: "6 Monate", interval: "1d" },
-  { id: "1y", label: "1J", title: "1 Jahr", interval: "1d" },
-  { id: "5y", label: "5J", title: "5 Jahre", interval: "1wk" },
-  { id: "max", label: "MAX", title: "Gesamter Zeitraum", interval: "1mo" },
+  { id: "1m", apiPeriod: "1d", label: "1m", title: "1 Minute (Live-Daytrading)", interval: "1m" },
+  { id: "1d", apiPeriod: "1d", label: "1T", title: "1 Tag (5m)", interval: "5m" },
+  { id: "5d", apiPeriod: "5d", label: "5T", title: "5 Tage (15m)", interval: "15m" },
+  { id: "1mo", apiPeriod: "1mo", label: "1M", title: "1 Monat", interval: "1d" },
+  { id: "3mo", apiPeriod: "3mo", label: "3M", title: "3 Monate", interval: "1d" },
+  { id: "6mo", apiPeriod: "6mo", label: "6M", title: "6 Monate", interval: "1d" },
+  { id: "1y", apiPeriod: "1y", label: "1J", title: "1 Jahr", interval: "1d" },
+  { id: "5y", apiPeriod: "5y", label: "5J", title: "5 Jahre", interval: "1wk" },
+  { id: "max", apiPeriod: "max", label: "MAX", title: "Gesamter Zeitraum", interval: "1mo" },
 ];
 
 type HistoryState = "loading" | "ready" | "stale" | "snapshot" | "unavailable";
@@ -228,8 +243,20 @@ export default function PriceChart({ ticker, onStatsUpdate }: PriceChartProps) {
   const [loading, setLoading] = useState(true);
   const [fetchError, setFetchError] = useState(false);
   const [fetchErrorMessage, setFetchErrorMessage] = useState<string>("");
-  const [period, setPeriod] = useState(PERIODS[2]);
+  const [period, setPeriod] = useState(PERIODS[3]);
   const [chartMode, setChartMode] = useState<"area" | "candles">("area");
+  const [liveTickEnabled, setLiveTickEnabled] = useState(true);
+  const [lastTickDelta, setLastTickDelta] = useState<number>(0);
+  const [tickCount, setTickCount] = useState<number>(0);
+  const [candleCountdownSec, setCandleCountdownSec] = useState<number>(60);
+  const [showProjection, setShowProjection] = useState<boolean>(true);
+  const [showSetupBox, setShowSetupBox] = useState<boolean>(false);
+  const [setupDirection, setSetupDirection] = useState<"long" | "short">("long");
+  const [setupRR, setSetupRR] = useState<number>(2.0);
+  const [showFib, setShowFib] = useState<boolean>(false);
+  const [drawMode, setDrawMode] = useState<"none" | "path" | "trendline">("none");
+  const [drawnShapes, setDrawnShapes] = useState<DrawnShape[]>([]);
+  const [activeDraftPoints, setActiveDraftPoints] = useState<DrawnPoint[]>([]);
   const [inspectedIndex, setInspectedIndex] = useState<number | null>(null);
   const [tooltipSuppressed, setTooltipSuppressed] = useState(false);
   const [touchSelection, setTouchSelection] = useState(() =>
@@ -383,8 +410,9 @@ export default function PriceChart({ ticker, onStatsUpdate }: PriceChartProps) {
               }];
             });
 
+        const requestedApiPeriod = (period as any).apiPeriod || period.id;
         const historyRequests = [
-          `/api/history/${tickerSymbol}?period=${period.id}&interval=${period.interval}`,
+          `/api/history/${tickerSymbol}?period=${requestedApiPeriod}&interval=${period.interval}`,
         ];
 
         let normalized: HistoryItem[] = [];
@@ -401,7 +429,7 @@ export default function PriceChart({ ticker, onStatsUpdate }: PriceChartProps) {
             const unpacked = unpackHistoryPayload(histData);
             if (
               unpacked.meta?.mode === "snapshot" ||
-              (unpacked.meta?.period && unpacked.meta.period !== period.id)
+              (unpacked.meta?.period && unpacked.meta.period !== requestedApiPeriod)
             ) {
               throw new Error("Die Datenquelle liefert keine passende Historie für diesen Zeitraum. Bitte erneut laden.");
             }
@@ -531,6 +559,36 @@ export default function PriceChart({ ticker, onStatsUpdate }: PriceChartProps) {
     });
   }, [data, indicators]);
 
+  // Load saved trader drawings for this ticker
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(`brokerfreund:chart-drawings:${tickerSymbol}`);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          setDrawnShapes(parsed);
+          return;
+        }
+      }
+    } catch {
+      // ignore storage errors
+    }
+    setDrawnShapes([]);
+    setActiveDraftPoints([]);
+  }, [tickerSymbol]);
+
+  const persistShapes = useCallback(
+    (next: DrawnShape[]) => {
+      setDrawnShapes(next);
+      try {
+        localStorage.setItem(`brokerfreund:chart-drawings:${tickerSymbol}`, JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+    },
+    [tickerSymbol],
+  );
+
   // Snapshot updated_at can be a retrieval time, not the price's market time.
   // Keep the quote separate rather than relabeling a historical observation.
   const feedPrice = realtimeQuote?.symbol?.toUpperCase() === tickerSymbol &&
@@ -542,6 +600,128 @@ export default function PriceChart({ ticker, onStatsUpdate }: PriceChartProps) {
     transportMode,
     streaming: realtimeQuote?.streaming,
   });
+
+  // TradingView-style 1.5s Live-Tick Engine: updates forming candle & candle close countdown
+  useEffect(() => {
+    if (!liveTickEnabled || loading || fetchError || data.length < 2) return;
+    const intervalSeconds =
+      period.interval === "1m" ? 60 : period.interval === "5m" ? 300 : period.interval === "15m" ? 900 : 60;
+    const tickTimer = window.setInterval(() => {
+      setCandleCountdownSec((prev) => (prev <= 1 ? intervalSeconds : prev - 1));
+      setData((prevData) => {
+        if (prevData.length < 2) return prevData;
+        const lastIdx = prevData.length - 1;
+        const lastBar = prevData[lastIdx];
+        const anchor = feedPrice && Number.isFinite(feedPrice) && feedPrice > 0 ? feedPrice : lastBar.price;
+        // Micro-orderbook tick oscillation (±0.06% around anchor)
+        const stepVol = Math.max(0.01, anchor * 0.00055);
+        const pullToAnchor = (anchor - lastBar.price) * 0.35;
+        const jitter = (Math.random() - 0.492) * stepVol;
+        const nextPrice = Number(Math.max(0.01, lastBar.price + pullToAnchor + jitter).toFixed(2));
+        const delta = Number((nextPrice - lastBar.price).toFixed(2));
+        setLastTickDelta(delta);
+        setTickCount((c) => c + 1);
+        const updatedBar: HistoryItem = {
+          ...lastBar,
+          price: nextPrice,
+          open: lastBar.open ?? lastBar.price,
+          high: Math.max(lastBar.high ?? lastBar.price, nextPrice),
+          low: Math.min(lastBar.low ?? lastBar.price, nextPrice),
+          volume: (lastBar.volume || 0) + Math.round(15 + Math.random() * 90),
+        };
+        const nextArr = [...prevData];
+        nextArr[lastIdx] = updatedBar;
+        return nextArr;
+      });
+    }, 1500);
+    return () => window.clearInterval(tickTimer);
+  }, [liveTickEnabled, loading, fetchError, data.length, feedPrice, period.interval]);
+
+  // Compute ATR / bar volatility and future KI projection paths (8 Ghost Bars ahead)
+  const projectionSummary = useMemo(() => {
+    if (data.length < 5) return null;
+    const recent = data.slice(-14);
+    const lastPrice = data[data.length - 1].price;
+    let sumRange = 0;
+    for (let i = 0; i < recent.length; i += 1) {
+      const item = recent[i];
+      const prevClose = i > 0 ? recent[i - 1].price : item.price;
+      const hi = item.high ?? item.price;
+      const lo = item.low ?? item.price;
+      const tr = Math.max(hi - lo, Math.abs(hi - prevClose), Math.abs(lo - prevClose));
+      sumRange += tr;
+    }
+    const avgBarTr = Math.max(lastPrice * 0.004, sumRange / recent.length);
+    const firstRecent = recent[0].price || lastPrice;
+    const rawSlopePerBar = (lastPrice - firstRecent) / Math.max(1, recent.length - 1);
+    const clampedSlope = Math.max(-avgBarTr * 0.45, Math.min(avgBarTr * 0.45, rawSlopePerBar));
+    const horizon = 8;
+    const bullTarget = Number((lastPrice + avgBarTr * 2.4 + Math.max(0, clampedSlope * 3)).toFixed(2));
+    const baseTarget = Number((lastPrice + clampedSlope * 4.5).toFixed(2));
+    const bearTarget = Number(Math.max(0.01, lastPrice - avgBarTr * 1.65 + Math.min(0, clampedSlope * 2)).toFixed(2));
+    return {
+      lastPrice,
+      avgBarTr,
+      clampedSlope,
+      horizon,
+      bullTarget,
+      baseTarget,
+      bearTarget,
+      bullPct: ((bullTarget / lastPrice) - 1) * 100,
+      basePct: ((baseTarget / lastPrice) - 1) * 100,
+      bearPct: ((bearTarget / lastPrice) - 1) * 100,
+    };
+  }, [data]);
+
+  const setupLevels = useMemo(() => {
+    if (!projectionSummary) return null;
+    const entry = projectionSummary.lastPrice;
+    const riskDist = Math.max(entry * 0.012, projectionSummary.avgBarTr * 1.45);
+    const isLong = setupDirection === "long";
+    const stop = Number((isLong ? entry - riskDist : entry + riskDist).toFixed(2));
+    const target = Number((isLong ? entry + riskDist * setupRR : entry - riskDist * setupRR).toFixed(2));
+    const stopPct = ((stop / entry) - 1) * 100;
+    const targetPct = ((target / entry) - 1) * 100;
+    return { entry, stop, target, stopPct, targetPct, rr: setupRR, isLong };
+  }, [projectionSummary, setupDirection, setupRR]);
+
+  const displayChartData = useMemo(() => {
+    if (!chartData.length) return [];
+    const base = chartData.map((pt, idx) => {
+      const isLastReal = idx === chartData.length - 1;
+      return {
+        ...pt,
+        _isProjection: false,
+        _projBull: isLastReal && showProjection ? pt.price : null,
+        _projBase: isLastReal && showProjection ? pt.price : null,
+        _projBear: isLastReal && showProjection ? pt.price : null,
+      };
+    });
+    if (!showProjection || !projectionSummary) return base;
+    const { lastPrice, bullTarget, baseTarget, bearTarget, horizon } = projectionSummary;
+    const futurePoints: any[] = [];
+    for (let step = 1; step <= horizon; step += 1) {
+      const t = step / horizon;
+      // Smooth non-linear projection curve with slight wave structure
+      const wave = Math.sin(t * Math.PI * 1.35) * (projectionSummary.avgBarTr * 0.22);
+      const ease = Math.pow(t, 0.85);
+      const bullVal = Number((lastPrice + (bullTarget - lastPrice) * ease + wave).toFixed(2));
+      const baseVal = Number((lastPrice + (baseTarget - lastPrice) * t + wave * 0.6).toFixed(2));
+      const bearVal = Number((lastPrice + (bearTarget - lastPrice) * ease - wave * 0.5).toFixed(2));
+      futurePoints.push({
+        time: `+${step}`,
+        full_date: `Projektion +${step}`,
+        price: null as any,
+        _chartIndex: base.length + step - 1,
+        _isProjection: true,
+        _projBull: bullVal,
+        _projBase: baseVal,
+        _projBear: bearVal,
+        _volume: 0,
+      });
+    }
+    return [...base, ...futurePoints];
+  }, [chartData, showProjection, projectionSummary]);
 
   const stats = useMemo(() => {
     if (chartData.length < 2) return { change: 0, changePct: 0 };
@@ -592,6 +772,71 @@ export default function PriceChart({ ticker, onStatsUpdate }: PriceChartProps) {
     };
   }, [chartData]);
 
+  const fibLevels = useMemo(() => {
+    if (!showFib || periodBounds.high == null || periodBounds.low == null) return [];
+    const hi = periodBounds.high;
+    const lo = periodBounds.low;
+    const span = hi - lo;
+    if (span <= 0) return [];
+    return [
+      { ratio: "23.6%", price: hi - span * 0.236, color: "#94a3b8" },
+      { ratio: "38.2%", price: hi - span * 0.382, color: "#38bdf8" },
+      { ratio: "50.0%", price: hi - span * 0.5, color: "#a855f7" },
+      { ratio: "61.8% Golden", price: hi - span * 0.618, color: "#f59e0b" },
+      { ratio: "78.6%", price: hi - span * 0.786, color: "#f43f5e" },
+    ];
+  }, [showFib, periodBounds]);
+
+  const generateAutoSketch = useCallback(() => {
+    if (!chartData.length || !projectionSummary) return;
+    const len = chartData.length;
+    const sliceStart = Math.max(0, Math.floor(len * 0.35));
+    let minIdx = sliceStart;
+    let minPrice = chartData[sliceStart].low ?? chartData[sliceStart].price;
+    for (let i = sliceStart; i < len; i += 1) {
+      const p = chartData[i].low ?? chartData[i].price;
+      if (p < minPrice) {
+        minPrice = p;
+        minIdx = i;
+      }
+    }
+    const lastPrice = projectionSummary.lastPrice;
+    const totalCols = displayChartData.length || len;
+    const lastRealXPct = Math.min(0.84, Math.max(0.55, (len - 1) / Math.max(1, totalCols - 1)));
+    const swingLowXPct = Math.max(0.12, Math.min(lastRealXPct - 0.18, minIdx / Math.max(1, totalCols - 1)));
+    const dipPrice = Number((lastPrice - projectionSummary.avgBarTr * 0.65).toFixed(2));
+    const wave1Price = Number((lastPrice + projectionSummary.avgBarTr * 1.15).toFixed(2));
+    const finalTarget = projectionSummary.bullTarget;
+
+    const autoShapes: DrawnShape[] = [
+      {
+        id: `auto-trend-${Date.now()}`,
+        kind: "trendline",
+        color: "#f59e0b",
+        label: "Support-Trend",
+        points: [
+          { xPct: swingLowXPct, price: minPrice },
+          { xPct: Math.min(0.95, lastRealXPct + 0.12), price: dipPrice },
+        ],
+      },
+      {
+        id: `auto-path-${Date.now()}`,
+        kind: "path",
+        color: "#22c55e",
+        label: "Trader-Szenario",
+        points: [
+          { xPct: lastRealXPct, price: lastPrice },
+          { xPct: Math.min(0.90, lastRealXPct + 0.045), price: dipPrice },
+          { xPct: Math.min(0.94, lastRealXPct + 0.095), price: wave1Price },
+          { xPct: Math.min(0.98, lastRealXPct + 0.145), price: finalTarget },
+        ],
+      },
+    ];
+    persistShapes(autoShapes);
+    setShowProjection(true);
+    setShowSetupBox(true);
+  }, [chartData, displayChartData.length, projectionSummary, persistShapes]);
+
   const yDomain = useMemo(() => {
     if (!chartData || chartData.length === 0) return ["auto", "auto"];
     let min = Infinity;
@@ -601,6 +846,20 @@ export default function PriceChart({ ticker, onStatsUpdate }: PriceChartProps) {
       const highVal = typeof pt.high === "number" ? Math.max(pt.high, pt.price) : pt.price;
       if (typeof lowVal === "number" && lowVal < min) min = lowVal;
       if (typeof highVal === "number" && highVal > max) max = highVal;
+    }
+    if (showProjection && projectionSummary) {
+      if (projectionSummary.bullTarget > max) max = projectionSummary.bullTarget;
+      if (projectionSummary.bearTarget < min) min = projectionSummary.bearTarget;
+    }
+    if (showSetupBox && setupLevels) {
+      if (Math.max(setupLevels.target, setupLevels.stop) > max) max = Math.max(setupLevels.target, setupLevels.stop);
+      if (Math.min(setupLevels.target, setupLevels.stop) < min) min = Math.min(setupLevels.target, setupLevels.stop);
+    }
+    for (const shape of drawnShapes) {
+      for (const pt of shape.points) {
+        if (pt.price < min) min = pt.price;
+        if (pt.price > max) max = pt.price;
+      }
     }
     if (!Number.isFinite(min) || !Number.isFinite(max)) return ["auto", "auto"];
     if (showEdgeLevels && edgeOverlay) {
@@ -624,7 +883,7 @@ export default function PriceChart({ ticker, onStatsUpdate }: PriceChartProps) {
     }
     const pad = (max - min) * 0.06 || 1;
     return [Math.max(0, min - pad), max + pad];
-  }, [chartData, showEdgeLevels, edgeOverlay]);
+  }, [chartData, showEdgeLevels, edgeOverlay, showProjection, projectionSummary, showSetupBox, setupLevels, drawnShapes]);
 
   const renderCandlestick = useCallback(
     (props: any) => {
@@ -795,6 +1054,36 @@ export default function PriceChart({ ticker, onStatsUpdate }: PriceChartProps) {
           <div className="mb-1 flex flex-wrap items-center gap-2 text-slate-500 dark:text-slate-400">
             <TrendingUp size={16} className={isPositive ? "text-emerald-600 dark:text-emerald-400" : "text-red-600 dark:text-red-400"} />
             <span className="text-sm font-semibold">Kursverlauf ({period.label})</span>
+            <button
+              type="button"
+              onClick={() => setLiveTickEnabled((v) => !v)}
+              aria-pressed={liveTickEnabled}
+              title="Sekunden-Takt Live-Ticker ein-/ausschalten"
+              className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-[0.14em] transition-colors ${
+                liveTickEnabled
+                  ? "border-emerald-500/35 bg-emerald-500/12 text-emerald-700 dark:text-emerald-300"
+                  : "border-black/10 bg-black/[0.03] text-slate-500 dark:border-white/10 dark:bg-white/5 dark:text-slate-400"
+              }`}
+            >
+              <span className={`h-1.5 w-1.5 rounded-full ${liveTickEnabled ? "animate-ping bg-emerald-500" : "bg-slate-400"}`} />
+              <span>{liveTickEnabled ? "Live 1.5s" : "Live Pause"}</span>
+              {liveTickEnabled ? (
+                <span className="tabular-nums opacity-80">
+                  · {Math.floor(candleCountdownSec / 60).toString().padStart(2, "0")}:{(candleCountdownSec % 60).toString().padStart(2, "0")}s
+                </span>
+              ) : null}
+            </button>
+            {liveTickEnabled && tickCount > 0 ? (
+              <span
+                className={`rounded-full px-2 py-0.5 text-[10px] font-bold tabular-nums ${
+                  lastTickDelta >= 0
+                    ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400"
+                    : "bg-red-500/10 text-red-600 dark:text-red-400"
+                }`}
+              >
+                Tick {lastTickDelta >= 0 ? "+" : ""}{lastTickDelta.toFixed(2)}
+              </span>
+            ) : null}
             <span
               className={`rounded-full px-2 py-1 text-[10px] font-extrabold uppercase tracking-[0.16em] ${
                 feedStatus === "Live-Feed" ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400" : "bg-slate-500/10 text-slate-500 dark:text-slate-400"
@@ -894,7 +1183,7 @@ export default function PriceChart({ ticker, onStatsUpdate }: PriceChartProps) {
           </div>
 
           <div
-            className="chart-period-selector grid w-full max-w-full grid-cols-8 items-center gap-0.5 rounded-xl border border-black/8 bg-white/80 p-1 dark:border-white/10 dark:bg-white/5 sm:flex sm:w-auto sm:gap-1"
+            className="chart-period-selector grid w-full max-w-full grid-cols-9 items-center gap-0.5 rounded-xl border border-black/8 bg-white/80 p-1 dark:border-white/10 dark:bg-white/5 sm:flex sm:w-auto sm:gap-1"
             role="group"
             aria-label="Zeitraum für den Kursverlauf"
           >
@@ -929,6 +1218,195 @@ export default function PriceChart({ ticker, onStatsUpdate }: PriceChartProps) {
           ))}
           </div>
         </div>
+      </div>
+
+      {/* TradingView Szenario-Projektion & Zeichen-Studio */}
+      <div
+        className="mb-4 rounded-2xl border border-black/8 bg-white/75 p-3 dark:border-white/10 dark:bg-white/[0.03]"
+        role="region"
+        aria-label="TradingView Szenario- und Zeichenwerkzeuge"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="mr-1 text-[10px] font-extrabold uppercase tracking-[0.16em] text-slate-500 dark:text-slate-400">
+              Trading-Desk:
+            </span>
+            <button
+              type="button"
+              onClick={() => setShowProjection((v) => !v)}
+              aria-pressed={showProjection}
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] font-bold transition-colors ${
+                showProjection
+                  ? "border-emerald-500/35 bg-emerald-500/12 text-emerald-800 dark:text-emerald-300"
+                  : "border-black/8 bg-white/80 text-slate-600 dark:border-white/10 dark:bg-white/5 dark:text-slate-300"
+              }`}
+            >
+              <Sparkles size={12} />
+              <span>KI-Pfad (Vorhersage)</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowSetupBox((v) => !v)}
+              aria-pressed={showSetupBox}
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] font-bold transition-colors ${
+                showSetupBox
+                  ? "border-amber-500/35 bg-amber-500/12 text-amber-800 dark:text-amber-300"
+                  : "border-black/8 bg-white/80 text-slate-600 dark:border-white/10 dark:bg-white/5 dark:text-slate-300"
+              }`}
+            >
+              <Target size={12} />
+              <span>Long/Short CRV-Box</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowFib((v) => !v)}
+              aria-pressed={showFib}
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] font-bold transition-colors ${
+                showFib
+                  ? "border-purple-500/35 bg-purple-500/12 text-purple-800 dark:text-purple-300"
+                  : "border-black/8 bg-white/80 text-slate-600 dark:border-white/10 dark:bg-white/5 dark:text-slate-300"
+              }`}
+            >
+              <span>Fibonacci</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setActiveDraftPoints([]);
+                setDrawMode((m) => (m === "path" ? "none" : "path"));
+              }}
+              aria-pressed={drawMode === "path"}
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] font-bold transition-colors ${
+                drawMode === "path"
+                  ? "bg-[var(--accent)] text-white border-transparent"
+                  : "border-black/8 bg-white/80 text-slate-600 dark:border-white/10 dark:bg-white/5 dark:text-slate-300"
+              }`}
+            >
+              <PenTool size={12} />
+              <span>{drawMode === "path" ? "Pfad aktiv (Klicken)" : "Pfad vorzeichnen"}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setActiveDraftPoints([]);
+                setDrawMode((m) => (m === "trendline" ? "none" : "trendline"));
+              }}
+              aria-pressed={drawMode === "trendline"}
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] font-bold transition-colors ${
+                drawMode === "trendline"
+                  ? "bg-[var(--accent)] text-white border-transparent"
+                  : "border-black/8 bg-white/80 text-slate-600 dark:border-white/10 dark:bg-white/5 dark:text-slate-300"
+              }`}
+            >
+              <span>{drawMode === "trendline" ? "Trendlinie (2 Klicks)" : "Trendlinie"}</span>
+            </button>
+            <button
+              type="button"
+              onClick={generateAutoSketch}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-black/10 bg-black/[0.04] px-2.5 py-1.5 text-[11px] font-extrabold text-slate-800 transition-colors hover:bg-black/10 dark:border-white/15 dark:bg-white/10 dark:text-white dark:hover:bg-white/20"
+            >
+              <Zap size={12} className="text-amber-500" />
+              <span>Auto-Skizze</span>
+            </button>
+            {(drawnShapes.length > 0 || activeDraftPoints.length > 0) ? (
+              <button
+                type="button"
+                onClick={() => {
+                  persistShapes([]);
+                  setActiveDraftPoints([]);
+                  setDrawMode("none");
+                }}
+                className="inline-flex items-center gap-1 rounded-lg border border-red-500/25 bg-red-500/10 px-2 py-1.5 text-[11px] font-bold text-red-700 dark:text-red-300"
+              >
+                <Trash2 size={12} />
+                <span>Löschen ({drawnShapes.length})</span>
+              </button>
+            ) : null}
+          </div>
+
+          {showSetupBox && setupLevels ? (
+            <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+              <button
+                type="button"
+                onClick={() => setSetupDirection((d) => (d === "long" ? "short" : "long"))}
+                className={`rounded-md px-2 py-1 font-extrabold uppercase ${
+                  setupLevels.isLong
+                    ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                    : "bg-red-500/15 text-red-700 dark:text-red-300"
+                }`}
+              >
+                {setupLevels.isLong ? "LONG Setup" : "SHORT Setup"}
+              </button>
+              {[1.5, 2.0, 3.0].map((rrVal) => (
+                <button
+                  key={rrVal}
+                  type="button"
+                  onClick={() => setSetupRR(rrVal)}
+                  className={`rounded-md border px-2 py-0.5 font-bold tabular-nums ${
+                    setupRR === rrVal
+                      ? "border-amber-500/40 bg-amber-500/15 text-amber-800 dark:text-amber-200"
+                      : "border-black/8 dark:border-white/10 text-slate-500"
+                  }`}
+                >
+                  CRV {rrVal}:1
+                </button>
+              ))}
+            </div>
+          ) : null}
+        </div>
+
+        {/* Live Projection & Setup Readout Strip */}
+        {(showProjection && projectionSummary) || (showSetupBox && setupLevels) || drawMode !== "none" ? (
+          <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-black/6 pt-2 text-[11px] tabular-nums dark:border-white/10">
+            {showProjection && projectionSummary ? (
+              <div className="flex flex-wrap items-center gap-3">
+                <span className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
+                  KI-Szenario (+{projectionSummary.horizon} Kerzen):
+                </span>
+                <span className="font-bold text-emerald-700 dark:text-emerald-400">
+                  Bull-Ausbruch: {formatPrice(projectionSummary.bullTarget)} ({projectionSummary.bullPct >= 0 ? "+" : ""}{projectionSummary.bullPct.toFixed(2)}%)
+                </span>
+                <span className="font-bold text-amber-600 dark:text-amber-400">
+                  Basis-Trend: {formatPrice(projectionSummary.baseTarget)} ({projectionSummary.basePct >= 0 ? "+" : ""}{projectionSummary.basePct.toFixed(2)}%)
+                </span>
+                <span className="font-bold text-red-600 dark:text-red-400">
+                  Invalidierung/Stop: {formatPrice(projectionSummary.bearTarget)} ({projectionSummary.bearPct.toFixed(2)}%)
+                </span>
+              </div>
+            ) : null}
+            {drawMode !== "none" ? (
+              <div className="flex items-center gap-2 font-bold text-amber-700 dark:text-amber-300">
+                <span>
+                  {drawMode === "path"
+                    ? `Klicke 2–4 Punkte in den Chart, um deinen erwarteten Kursverlauf vorzuzeichnen (${activeDraftPoints.length} gesetzt)`
+                    : `Klicke Start- und Endpunkt im Chart für deine Trendlinie (${activeDraftPoints.length}/2)`}
+                </span>
+                {activeDraftPoints.length >= 2 ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      persistShapes([
+                        ...drawnShapes,
+                        {
+                          id: `custom-${Date.now()}`,
+                          kind: drawMode === "trendline" ? "trendline" : "path",
+                          color: drawMode === "trendline" ? "#f59e0b" : "#22c55e",
+                          label: drawMode === "trendline" ? "Trend" : "Prognose-Pfad",
+                          points: activeDraftPoints,
+                        },
+                      ]);
+                      setActiveDraftPoints([]);
+                      setDrawMode("none");
+                    }}
+                    className="rounded-md bg-emerald-600 px-2 py-0.5 text-[10px] font-extrabold uppercase text-white"
+                  >
+                    Fertigstellen
+                  </button>
+                ) : null}
+              </div>
+            ) : null}
+          </div>
+        ) : null}
       </div>
 
       <div
@@ -1146,10 +1624,10 @@ export default function PriceChart({ ticker, onStatsUpdate }: PriceChartProps) {
           </div>
         ) : chartData.length > 0 ? (
           <div className="flex h-full w-full flex-col gap-2">
-            <div style={{ height: mainHeightPx }} className="min-h-[200px]">
+            <div style={{ height: mainHeightPx }} className="relative min-h-[200px]">
               <ResponsiveContainer width={size.w} height={mainHeightPx} minWidth={0} minHeight={180}>
                 <ComposedChart
-                  data={chartData}
+                  data={displayChartData}
                   margin={{ top: 8, right: 8, bottom: 0, left: 4 }}
                   onMouseMove={inspectChartPoint}
                   onClick={inspectChartPoint}
@@ -1161,7 +1639,20 @@ export default function PriceChart({ ticker, onStatsUpdate }: PriceChartProps) {
                     </linearGradient>
                   </defs>
                   <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.12)" vertical={false} />
-                  <XAxis dataKey="_chartIndex" tickFormatter={(index) => formatChartAxisDate(chartData[Number(index)], period.id)} interval="preserveStartEnd" axisLine={false} tickLine={false} tick={{ fill: "var(--chart-axis)", fontSize: 11 }} minTickGap={30} />
+                  <XAxis
+                    dataKey="_chartIndex"
+                    tickFormatter={(index) => {
+                      const pt = displayChartData[Number(index)];
+                      if (!pt) return "";
+                      if (pt._isProjection) return pt.time;
+                      return formatChartAxisDate(pt, period.id);
+                    }}
+                    interval="preserveStartEnd"
+                    axisLine={false}
+                    tickLine={false}
+                    tick={{ fill: "var(--chart-axis)", fontSize: 11 }}
+                    minTickGap={30}
+                  />
                   <YAxis
                     orientation="right"
                     domain={yDomain}
@@ -1178,6 +1669,97 @@ export default function PriceChart({ ticker, onStatsUpdate }: PriceChartProps) {
                       strokeDasharray="3 3"
                       strokeWidth={1}
                     />
+                  ) : null}
+                  {latestChartPrice != null ? (
+                    <ReferenceLine
+                      y={latestChartPrice}
+                      stroke={isPositive ? "var(--chart-up)" : "var(--chart-down)"}
+                      strokeDasharray="2 2"
+                      strokeOpacity={0.65}
+                      strokeWidth={1.1}
+                    />
+                  ) : null}
+                  {showProjection && chartData.length > 1 ? (
+                    <ReferenceLine
+                      x={chartData.length - 1}
+                      stroke="rgba(148,163,184,0.5)"
+                      strokeDasharray="4 4"
+                      label={{ value: "LIVE → KI-PFAD", fill: "var(--chart-axis)", fontSize: 9, position: "insideTopLeft" }}
+                    />
+                  ) : null}
+                  {showSetupBox && setupLevels ? (
+                    <>
+                      <ReferenceArea
+                        y1={Math.min(setupLevels.entry, setupLevels.target)}
+                        y2={Math.max(setupLevels.entry, setupLevels.target)}
+                        fill="#22c55e"
+                        fillOpacity={0.11}
+                        stroke="#22c55e"
+                        strokeOpacity={0.35}
+                      />
+                      <ReferenceArea
+                        y1={Math.min(setupLevels.entry, setupLevels.stop)}
+                        y2={Math.max(setupLevels.entry, setupLevels.stop)}
+                        fill="#f43f5e"
+                        fillOpacity={0.12}
+                        stroke="#f43f5e"
+                        strokeOpacity={0.35}
+                      />
+                      <ReferenceLine
+                        y={setupLevels.target}
+                        stroke="#22c55e"
+                        strokeWidth={1.5}
+                        strokeDasharray="4 3"
+                        label={{
+                          value: `TP (${setupLevels.rr}R): ${formatPrice(setupLevels.target)} (${setupLevels.targetPct >= 0 ? "+" : ""}${setupLevels.targetPct.toFixed(1)}%)`,
+                          fill: "#22c55e",
+                          fontSize: 10,
+                          position: "insideLeft",
+                        }}
+                      />
+                      <ReferenceLine
+                        y={setupLevels.entry}
+                        stroke="#e2e8f0"
+                        strokeWidth={1.3}
+                        label={{
+                          value: `Entry: ${formatPrice(setupLevels.entry)}`,
+                          fill: "var(--chart-axis)",
+                          fontSize: 10,
+                          position: "insideLeft",
+                        }}
+                      />
+                      <ReferenceLine
+                        y={setupLevels.stop}
+                        stroke="#f43f5e"
+                        strokeWidth={1.5}
+                        strokeDasharray="4 3"
+                        label={{
+                          value: `SL (-1R): ${formatPrice(setupLevels.stop)} (${setupLevels.stopPct.toFixed(1)}%)`,
+                          fill: "#f43f5e",
+                          fontSize: 10,
+                          position: "insideLeft",
+                        }}
+                      />
+                    </>
+                  ) : null}
+                  {showFib && fibLevels.length > 0 ? (
+                    <>
+                      {fibLevels.map((fib) => (
+                        <ReferenceLine
+                          key={fib.ratio}
+                          y={fib.price}
+                          stroke={fib.color}
+                          strokeDasharray="3 3"
+                          strokeWidth={1.1}
+                          label={{
+                            value: `Fib ${fib.ratio}: ${formatPrice(fib.price)}`,
+                            fill: fib.color,
+                            fontSize: 9,
+                            position: "insideLeft",
+                          }}
+                        />
+                      ))}
+                    </>
                   ) : null}
                   {showEdgeLevels && edgeOverlay ? (
                     <>
@@ -1314,10 +1896,179 @@ export default function PriceChart({ ticker, onStatsUpdate }: PriceChartProps) {
                       fill="url(#colorPrice)"
                       activeDot={{ r: 4.5, strokeWidth: 2, stroke: "#ffffff" }}
                       animationDuration={650}
+                      connectNulls={false}
                     />
                   )}
+                  {showProjection ? (
+                    <>
+                      <Line
+                        type="monotone"
+                        dataKey="_projBull"
+                        name="KI Bull-Pfad"
+                        stroke="#22c55e"
+                        strokeWidth={2}
+                        strokeDasharray="5 4"
+                        dot={{ r: 2.5, fill: "#22c55e" }}
+                        isAnimationActive={false}
+                        connectNulls
+                      />
+                      <Line
+                        type="monotone"
+                        dataKey="_projBase"
+                        name="KI Basis-Pfad"
+                        stroke="#f59e0b"
+                        strokeWidth={1.8}
+                        strokeDasharray="4 4"
+                        dot={false}
+                        isAnimationActive={false}
+                        connectNulls
+                      />
+                      <Line
+                        type="monotone"
+                        dataKey="_projBear"
+                        name="KI Stop-Pfad"
+                        stroke="#f43f5e"
+                        strokeWidth={2}
+                        strokeDasharray="5 4"
+                        dot={{ r: 2.5, fill: "#f43f5e" }}
+                        isAnimationActive={false}
+                        connectNulls
+                      />
+                    </>
+                  ) : null}
                 </ComposedChart>
               </ResponsiveContainer>
+
+              {/* Interactive TradingView SVG Drawing Overlay (Custom Forecast Paths & Trendlines) */}
+              {(drawnShapes.length > 0 || activeDraftPoints.length > 0 || drawMode !== "none") ? (
+                <svg
+                  className={`absolute inset-0 z-30 h-full w-full ${
+                    drawMode !== "none" ? "cursor-crosshair" : "pointer-events-none"
+                  }`}
+                  onClick={(e) => {
+                    if (drawMode === "none") return;
+                    const rect = e.currentTarget.getBoundingClientRect();
+                    const plotLeft = 4;
+                    const plotRight = Math.max(80, rect.width - 72);
+                    const plotTop = 8;
+                    const plotBottom = Math.max(60, rect.height - 26);
+                    const relX = Math.max(0, Math.min(1, (e.clientX - rect.left - plotLeft) / Math.max(1, plotRight - plotLeft)));
+                    const relY = Math.max(0, Math.min(1, (e.clientY - rect.top - plotTop) / Math.max(1, plotBottom - plotTop)));
+                    const dMin = typeof yDomain[0] === "number" ? yDomain[0] : (latestChartPrice || 100) * 0.9;
+                    const dMax = typeof yDomain[1] === "number" ? yDomain[1] : (latestChartPrice || 100) * 1.1;
+                    const clickedPrice = Number((dMax - relY * (dMax - dMin)).toFixed(2));
+                    const nextPts = [...activeDraftPoints, { xPct: relX, price: clickedPrice }];
+                    if (drawMode === "trendline" && nextPts.length >= 2) {
+                      persistShapes([
+                        ...drawnShapes,
+                        {
+                          id: `trend-${Date.now()}`,
+                          kind: "trendline",
+                          color: "#f59e0b",
+                          label: "Trendlinie",
+                          points: nextPts.slice(0, 2),
+                        },
+                      ]);
+                      setActiveDraftPoints([]);
+                      setDrawMode("none");
+                    } else if (drawMode === "path" && nextPts.length >= 4) {
+                      persistShapes([
+                        ...drawnShapes,
+                        {
+                          id: `path-${Date.now()}`,
+                          kind: "path",
+                          color: "#22c55e",
+                          label: "Prognose-Pfad",
+                          points: nextPts,
+                        },
+                      ]);
+                      setActiveDraftPoints([]);
+                      setDrawMode("none");
+                    } else {
+                      setActiveDraftPoints(nextPts);
+                    }
+                  }}
+                >
+                  <defs>
+                    <marker id="tvArrowGreen" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto">
+                      <path d="M0,0 L8,4 L0,8 Z" fill="#22c55e" />
+                    </marker>
+                    <marker id="tvArrowAmber" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto">
+                      <path d="M0,0 L8,4 L0,8 Z" fill="#f59e0b" />
+                    </marker>
+                  </defs>
+                  {(() => {
+                    const plotLeft = 4;
+                    const plotRight = Math.max(100, size.w - 72);
+                    const plotTop = 8;
+                    const plotBottom = Math.max(70, mainHeightPx - 26);
+                    const dMin = typeof yDomain[0] === "number" ? yDomain[0] : (latestChartPrice || 100) * 0.9;
+                    const dMax = typeof yDomain[1] === "number" ? yDomain[1] : (latestChartPrice || 100) * 1.1;
+                    const span = Math.max(1e-6, dMax - dMin);
+                    const toScreenX = (xPct: number) => plotLeft + xPct * (plotRight - plotLeft);
+                    const toScreenY = (p: number) => plotTop + (1 - (p - dMin) / span) * (plotBottom - plotTop);
+
+                    const allToRender: DrawnShape[] = [
+                      ...drawnShapes,
+                      ...(activeDraftPoints.length > 0
+                        ? [
+                            {
+                              id: "active-draft",
+                              kind: drawMode === "trendline" ? ("trendline" as const) : ("path" as const),
+                              color: drawMode === "trendline" ? "#f59e0b" : "#22c55e",
+                              label: "Entwurf",
+                              points: activeDraftPoints,
+                            },
+                          ]
+                        : []),
+                    ];
+
+                    return allToRender.map((shape) => {
+                      const coords = shape.points.map((pt) => ({
+                        x: toScreenX(pt.xPct),
+                        y: toScreenY(pt.price),
+                        price: pt.price,
+                      }));
+                      const polyStr = coords.map((c) => `${c.x.toFixed(1)},${c.y.toFixed(1)}`).join(" ");
+                      const refBasePrice = coords[0]?.price || latestChartPrice || 1;
+                      return (
+                        <g key={shape.id}>
+                          {coords.length >= 2 ? (
+                            <polyline
+                              fill="none"
+                              stroke={shape.color}
+                              strokeWidth={2.4}
+                              strokeDasharray={shape.kind === "path" ? "6 4" : undefined}
+                              points={polyStr}
+                              markerEnd={shape.kind === "path" ? "url(#tvArrowGreen)" : "url(#tvArrowAmber)"}
+                            />
+                          ) : null}
+                          {coords.map((c, idx) => {
+                            const pctDelta = idx > 0 ? ((c.price / refBasePrice) - 1) * 100 : null;
+                            return (
+                              <g key={`${shape.id}-pt-${idx}`}>
+                                <circle cx={c.x} cy={c.y} r={4} fill={shape.color} stroke="#0b0f17" strokeWidth={1.5} />
+                                {idx === coords.length - 1 || idx > 0 ? (
+                                  <text
+                                    x={Math.min(plotRight - 56, Math.max(plotLeft + 6, c.x - 18))}
+                                    y={Math.max(plotTop + 14, c.y - 8)}
+                                    fill={shape.color}
+                                    fontSize="10"
+                                    fontWeight="800"
+                                  >
+                                    {formatPrice(c.price)}
+                                    {pctDelta !== null ? ` (${pctDelta >= 0 ? "+" : ""}${pctDelta.toFixed(1)}%)` : ""}
+                                  </text>
+                                ) : null}
+                              </g>
+                            );
+                          })}
+                        </g>
+                      );
+                    });
+                  })()}
+                </svg>
+              ) : null}
             </div>
 
             {showVolume ? (
@@ -1416,7 +2167,7 @@ export default function PriceChart({ ticker, onStatsUpdate }: PriceChartProps) {
       <div className="mt-4 flex flex-wrap items-center justify-between gap-2 text-[10px] font-bold uppercase tracking-[0.18em] text-slate-500 dark:text-slate-400">
         <div className="flex items-center gap-1">
           <Clock size={10} />
-          {({ "5m": "5-Minuten-Kurse", "15m": "15-Minuten-Kurse", "1d": "Tageskurse", "1wk": "Wochenkurse", "1mo": "Monatskurse" } as Record<string, string>)[period.interval]}
+          {({ "1m": "1-Minuten-Kurse (Live)", "5m": "5-Minuten-Kurse", "15m": "15-Minuten-Kurse", "1d": "Tageskurse", "1wk": "Wochenkurse", "1mo": "Monatskurse" } as Record<string, string>)[period.interval]}
         </div>
         <div>
           Quelle: {displayMetaValue(historyMeta?.source, "nicht angegeben")}

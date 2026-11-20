@@ -242,7 +242,7 @@ export const TradingEdgePanel: FC<Props> = ({ edge, loading, onSelectTicker }) =
                 yield_curve.inverted ? "text-rose-600 dark:text-rose-400" : "text-emerald-600 dark:text-emerald-400"
               }`}
             >
-              {yield_curve.inverted ? "⚠ INVERTED" : "Normal"} (10-5 spread{" "}
+              {yield_curve.inverted ? "INVERTED" : "Normal"} (10-5 spread{" "}
               {Number(yield_curve.spread_10y_5y || 0).toFixed(2)}pp)
             </div>
           </div>

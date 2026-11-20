@@ -132,7 +132,7 @@ export default function RebalanceWizard({
   const copyOrderChecklist = () => {
     if (!result || !result.items) return;
     const lines = [
-      `📋 Rebalancing-Plan für ${portfolioName}`,
+      `Rebalancing-Plan für ${portfolioName}`,
       `Modus: ${mode.toUpperCase()} | Stand: ${new Date().toLocaleDateString()}`,
       `Gesamtwert: ${formatPrice(result.current_total_value)} -> Neu: ${formatPrice(result.new_total_value)}`,
       "",

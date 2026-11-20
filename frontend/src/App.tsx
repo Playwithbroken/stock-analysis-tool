@@ -743,7 +743,7 @@ function AppContent() {
             changed = true;
             const dirLabel = item?.trade_direction ? ` [${item.trade_direction}]` : "";
             try {
-              new Notification(`⚡ ${item?.title || "Live Markt-Signal"}${dirLabel}`, {
+              new Notification(`${item?.title || "Live Markt-Signal"}${dirLabel}`, {
                 body: String(item?.message || ""),
                 tag: id,
               });
@@ -1730,7 +1730,7 @@ function AppContent() {
                 </div>
                 <button
                   onClick={handleInstallApp}
-                  className={`whitespace-nowrap rounded-[1rem] border px-3 py-2 text-[11px] font-extrabold uppercase tracking-[0.16em] transition-colors sm:px-4 sm:py-2.5 sm:text-xs sm:tracking-[0.18em] ${
+                  className={`whitespace-nowrap rounded-[0.85rem] border px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-[0.12em] transition-colors ${
                     installPrompt.installed
                       ? "border-emerald-500/20 bg-emerald-500/10 text-emerald-700"
                       : "border-[var(--line-subtle)] bg-[var(--bg-elevated)] text-[var(--text-primary)] hover:bg-[var(--bg-panel)]"
@@ -1740,18 +1740,18 @@ function AppContent() {
                   {installPrompt.installed ? "Installiert" : "Installieren"}
                 </button>
                 {/* Username - visible on all screen sizes */}
-                <div className="max-w-[7.5rem] truncate rounded-[1rem] border border-[var(--line-subtle)] bg-[var(--bg-elevated)] px-3 py-2 text-[11px] font-extrabold uppercase tracking-[0.16em] text-[var(--text-secondary)] sm:max-w-none sm:text-xs">
+                <div className="max-w-[6.5rem] truncate rounded-[0.85rem] border border-[var(--line-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-[0.12em] text-[var(--text-secondary)]">
                   {auth.profile?.display_name || "Private"}
                 </div>
                 <button
                   onClick={() => setIsHealthOpen(true)}
-                  className="whitespace-nowrap rounded-[1rem] border border-[var(--line-subtle)] bg-[var(--bg-elevated)] px-3 py-2 text-[11px] font-extrabold uppercase tracking-[0.16em] text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-panel)] sm:px-4 sm:py-2.5 sm:text-xs sm:tracking-[0.18em]"
+                  className="whitespace-nowrap rounded-[0.85rem] border border-[var(--line-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-[0.12em] text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-panel)]"
                 >
                   Status
                 </button>
                 <button
                   onClick={handleLogout}
-                  className="whitespace-nowrap rounded-[1rem] border border-[var(--line-subtle)] bg-[var(--bg-elevated)] px-3 py-2 text-[11px] font-extrabold uppercase tracking-[0.16em] text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-panel)] sm:px-4 sm:py-2.5 sm:text-xs sm:tracking-[0.18em]"
+                  className="whitespace-nowrap rounded-[0.85rem] border border-[var(--line-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-[0.12em] text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-panel)]"
                 >
                   Sperren
                 </button>
@@ -1817,7 +1817,7 @@ function AppContent() {
                           isShort ? "bg-rose-600" : isLong ? "bg-emerald-600" : "bg-indigo-600"
                         }`}
                       >
-                        {isShort ? "🔴 LIVE SHORT-SIGNAL" : isLong ? "🟢 LIVE LONG-SIGNAL" : "⚡ LIVE PUSH-SIGNAL"}
+                        {isShort ? "LIVE SHORT-SIGNAL" : isLong ? "LIVE LONG-SIGNAL" : "LIVE PUSH-SIGNAL"}
                       </span>
                       <span className="text-xs font-extrabold">{topAlert.title}</span>
                       {typeof topAlert.reaction_pct === "number" && Math.abs(topAlert.reaction_pct) >= 0.2 ? (
@@ -1842,7 +1842,7 @@ function AppContent() {
                         onClick={requestBrowserPushPermission}
                         className="rounded-xl border border-black/15 bg-white/80 px-3 py-1.5 text-[11px] font-extrabold text-slate-800 hover:bg-white dark:border-white/15 dark:bg-white/10 dark:text-white"
                       >
-                        🔔 Browser-Push aktivieren
+                        Browser-Push aktivieren
                       </button>
                     ) : null}
                     {topAlert.ticker ? (
@@ -1870,14 +1870,14 @@ function AppContent() {
               ) : browserPushPermission === "default" ? (
                 <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-indigo-500/25 bg-indigo-500/[0.05] px-4 py-2.5 text-xs">
                   <span className="font-semibold text-slate-700 dark:text-slate-200">
-                    ⚡ Echtzeit-Alerts laufen über <strong>Telegram</strong> + <strong>Live Website-Push</strong> (E-Mail deaktiviert). Aktiviere Browser-Push für sofortige Popups bei offenen Tabs:
+                    Echtzeit-Alerts laufen über <strong>Telegram</strong> + <strong>Live Website-Push</strong> (E-Mail deaktiviert). Aktiviere Browser-Push für sofortige Popups bei offenen Tabs:
                   </span>
                   <button
                     type="button"
                     onClick={requestBrowserPushPermission}
                     className="rounded-xl bg-indigo-600 px-3 py-1.5 text-[11px] font-extrabold text-white hover:bg-indigo-700"
                   >
-                    🔔 Browser-Push jetzt erlauben
+                    Browser-Push jetzt erlauben
                   </button>
                 </div>
               ) : null}

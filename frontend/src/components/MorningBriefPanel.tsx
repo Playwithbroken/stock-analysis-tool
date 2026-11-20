@@ -39,7 +39,7 @@ function regimeStyle(regime?: string) {
     return { icon: "↗", bg: "bg-emerald-500/10", text: "text-emerald-700", border: "border-emerald-500/20" };
   if (r.includes("risk-off") || r.includes("off"))
     return { icon: "↘", bg: "bg-red-500/[0.065]", text: "text-red-700", border: "border-red-500/16" };
-  return { icon: "⚖", bg: "bg-amber-500/10", text: "text-amber-700", border: "border-amber-500/20" };
+  return { icon: "", bg: "bg-amber-500/10", text: "text-amber-700", border: "border-amber-500/20" };
 }
 
 function formatRegimeLabel(regime?: string) {
@@ -1211,7 +1211,7 @@ export default function MorningBriefPanel({
                             isShort ? "bg-rose-600" : "bg-emerald-600"
                           }`}
                         >
-                          {isShort ? "🔴 SHORT" : "🟢 LONG"}
+                          {isShort ? "SHORT" : "LONG"}
                         </span>
                       );
                     })()}
@@ -1263,7 +1263,7 @@ export default function MorningBriefPanel({
                         }}
                         className="rounded-lg border border-black/10 bg-white px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-[0.12em] text-slate-800 hover:bg-slate-900 hover:text-white"
                       >
-                        📋 Ticket kopieren
+                        Ticket kopieren
                       </button>
                     </div>
                     <div className="mt-2 grid grid-cols-2 gap-2 text-[11px] font-bold sm:grid-cols-4">
@@ -2390,7 +2390,7 @@ export default function MorningBriefPanel({
                   </div>
                   <div className="mt-2 flex flex-wrap gap-3 text-xs text-slate-500">
                     <span>⬆ {post.score}</span>
-                    <span>💬 {post.num_comments}</span>
+                    <span>{post.num_comments}</span>
                     {(post.ticker_matches || []).length > 0 && (
                       <span className="font-bold text-slate-700">
                         ${(post.ticker_matches || []).slice(0, 3).join(" $")}
@@ -2448,9 +2448,9 @@ export default function MorningBriefPanel({
                   </div>
                   <div className="mt-3">
                     <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-[0.14em] text-slate-500">
-                      <span>🐻 {st.bearish_count || 0}</span>
+                      <span>{st.bearish_count || 0}</span>
                       <span>{bull}% bull</span>
-                      <span>🐂 {st.bullish_count || 0}</span>
+                      <span>{st.bullish_count || 0}</span>
                     </div>
                     <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-slate-100">
                       <div className={`h-full rounded-full ${barColor}`} style={{ width: `${bull}%` }} />
@@ -2728,7 +2728,7 @@ export default function MorningBriefPanel({
                             item.trade_direction === "SHORT" ? "bg-rose-600" : "bg-emerald-600"
                           }`}
                         >
-                          {item.trade_direction === "SHORT" ? "🔴 SHORT" : "🟢 LONG"}
+                          {item.trade_direction === "SHORT" ? "SHORT" : "LONG"}
                         </span>
                       )}
                       {typeof item.extended_change_pct === "number" && Math.abs(item.extended_change_pct) >= 0.2 ? (

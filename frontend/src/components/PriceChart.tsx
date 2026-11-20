@@ -656,7 +656,7 @@ export default function PriceChart({ ticker, onStatsUpdate }: PriceChartProps) {
     { label: "Bollinger", active: showBollinger, setActive: setShowBollinger, activeTone: "border-slate-500/30 bg-slate-500/10 text-slate-700 dark:border-white/20 dark:text-slate-200", help: INDICATOR_HELP.Bollinger },
     { label: "Volume", active: showVolume, setActive: setShowVolume, activeTone: "border-black/20 bg-black/5 text-slate-800 dark:border-white/20 dark:bg-white/10 dark:text-white", help: INDICATOR_HELP.Volume },
     { label: "VWAP", active: showVWAP, setActive: setShowVWAP, activeTone: "border-cyan-500/30 bg-cyan-500/10 text-cyan-700 dark:border-cyan-500/40 dark:text-cyan-300", help: INDICATOR_HELP.VWAP },
-    { label: "⚡ Edge", active: showEdgeLevels, setActive: setShowEdgeLevels, activeTone: "border-amber-500/40 bg-amber-500/15 text-amber-900 dark:border-amber-500/50 dark:text-amber-300 font-bold", help: INDICATOR_HELP.EdgeLevels },
+    { label: "Edge", active: showEdgeLevels, setActive: setShowEdgeLevels, activeTone: "border-amber-500/40 bg-amber-500/15 text-amber-900 dark:border-amber-500/50 dark:text-amber-300 font-bold", help: INDICATOR_HELP.EdgeLevels },
   ];
   const activeIndicatorHelp = indicatorToggles.filter((toggle) => toggle.active);
 

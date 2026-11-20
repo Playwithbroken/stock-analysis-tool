@@ -525,7 +525,7 @@ export default function EfficientFrontierOptimizer({
                     name="Aktuelles Portfolio"
                     data={[
                       {
-                        name: "📍 Aktuelles Portfolio",
+                        name: "Aktuelles Portfolio",
                         volatility_pct: data.current_portfolio.volatility_pct,
                         expected_return_pct: data.current_portfolio.expected_return_pct,
                         sharpe_ratio: data.current_portfolio.sharpe_ratio
@@ -540,7 +540,7 @@ export default function EfficientFrontierOptimizer({
                     name="Maximum Sharpe (MSR)"
                     data={[
                       {
-                        name: "🎯 Max Sharpe Portfolio (MSR)",
+                        name: "Max Sharpe Portfolio (MSR)",
                         volatility_pct: data.max_sharpe_portfolio.volatility_pct,
                         expected_return_pct: data.max_sharpe_portfolio.expected_return_pct,
                         sharpe_ratio: data.max_sharpe_portfolio.sharpe_ratio
@@ -555,7 +555,7 @@ export default function EfficientFrontierOptimizer({
                     name="Minimum Volatilität (GMV)"
                     data={[
                       {
-                        name: "🛡️ Global Min Volatility (GMV)",
+                        name: "Global Min Volatility (GMV)",
                         volatility_pct: data.min_volatility_portfolio.volatility_pct,
                         expected_return_pct: data.min_volatility_portfolio.expected_return_pct,
                         sharpe_ratio: data.min_volatility_portfolio.sharpe_ratio
@@ -570,7 +570,7 @@ export default function EfficientFrontierOptimizer({
                     name="Black-Litterman Tilt"
                     data={[
                       {
-                        name: "⚖️ Black-Litterman Tactical Tilt",
+                        name: "Black-Litterman Tactical Tilt",
                         volatility_pct: data.black_litterman_portfolio.volatility_pct,
                         expected_return_pct: data.black_litterman_portfolio.expected_return_pct,
                         sharpe_ratio: data.black_litterman_portfolio.sharpe_ratio

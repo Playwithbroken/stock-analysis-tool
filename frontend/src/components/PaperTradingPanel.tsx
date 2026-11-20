@@ -560,7 +560,7 @@ export default function PaperTradingPanel({ data, onAnalyze, onRefresh }: PaperT
       const payload = await response.json();
       if (!response.ok) throw new Error(payload.detail || "Scale-Out konnte nicht gebucht werden.");
       await onRefresh?.();
-      setStatus("✂️ 50% Teilgewinn gebucht. Restposition auf Break-Even gesichert!");
+      setStatus("50% Teilgewinn gebucht. Restposition auf Break-Even gesichert!");
     } catch (error: any) {
       setStatus(error?.message || "Scale-Out fehlgeschlagen.");
     } finally {
@@ -985,7 +985,7 @@ export default function PaperTradingPanel({ data, onAnalyze, onRefresh }: PaperT
                 }}
                 className="rounded-xl border border-sky-500/20 bg-sky-50 dark:bg-sky-500/10 px-3 py-2 text-[10px] font-extrabold uppercase tracking-[0.14em] text-sky-800 dark:text-sky-300 hover:bg-sky-100 dark:hover:bg-sky-500/20 transition-colors shadow-sm"
               >
-                ⚡ 500k Voll-Allokation (50k–100k € Tranchen)
+                500k Voll-Allokation (50k–100k € Tranchen)
               </button>
               <button
                 onClick={() => runConfiguredAutopilot(false)}
@@ -1126,7 +1126,7 @@ export default function PaperTradingPanel({ data, onAnalyze, onRefresh }: PaperT
                   className="rounded-full bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 px-3 py-1 text-[11px] font-extrabold uppercase tracking-[0.14em] text-amber-800 dark:text-amber-300 transition-colors shadow-sm disabled:opacity-50"
                   title="Hebt die Pause nach einer Verlustserie auf, damit das 500k Portfolio aktiv weiter gehandelt werden kann."
                 >
-                  {resettingRiskCircuit ? "Wird freigegeben..." : "⚡ Cooldown beenden (Freigeben)"}
+                  {resettingRiskCircuit ? "Wird freigegeben..." : "Cooldown beenden (Freigeben)"}
                 </button>
               )}
             </div>
@@ -1318,7 +1318,7 @@ export default function PaperTradingPanel({ data, onAnalyze, onRefresh }: PaperT
                           disabled={busyId === item.id}
                           className="rounded-xl bg-red-600 hover:bg-red-700 px-3 py-1.5 text-[10px] font-extrabold uppercase tracking-[0.14em] text-white shadow transition-colors disabled:opacity-50"
                         >
-                          {busyId === item.id ? "Wird geschlossen..." : "⚡ Exit ausführen"}
+                          {busyId === item.id ? "Wird geschlossen..." : "Exit ausführen"}
                         </button>
                       </div>
                     ) : null}
@@ -1698,7 +1698,7 @@ export default function PaperTradingPanel({ data, onAnalyze, onRefresh }: PaperT
                         className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[10px] font-extrabold uppercase tracking-[0.16em] text-amber-900 transition-colors hover:bg-amber-500/20 disabled:opacity-50"
                         title="50% Teilverkauf buchen & Stop auf Break-Even sichern"
                       >
-                        ✂️ 50% Scale-Out
+                        50% Scale-Out
                       </button>
                       <button
                         onClick={() => closeTrade(trade.id)}

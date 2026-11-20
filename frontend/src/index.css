@@ -148,29 +148,22 @@ h6,
 }
 
 .glass-card {
-  background: var(--bg-elevated);
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
+  background: var(--bg-panel);
   border: 1px solid var(--line-subtle);
   box-shadow: var(--shadow-card);
-  transition:
-    transform 180ms ease,
-    box-shadow 180ms ease,
-    border-color 180ms ease;
+  border-radius: 0.9rem;
+  transition: border-color 160ms ease, background-color 160ms ease;
 }
 
 .glass-card:hover {
   border-color: var(--line-strong);
-  box-shadow: 0 16px 34px rgba(17, 24, 39, 0.09);
-  transform: translateY(-1px);
 }
 
 .surface-panel {
   background: var(--bg-panel);
   border: 1px solid var(--line-subtle);
   box-shadow: var(--shadow-soft);
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
+  border-radius: 1rem !important;
 }
 
 .surface-strong {
@@ -1955,91 +1948,76 @@ h6,
 }
 
 [data-hud="terminal"] body {
-  background-color: #04070c;
+  background-color: #06090f;
   background-image:
-    radial-gradient(ellipse 80% 42% at 50% -10%, rgba(34, 211, 238, 0.14), transparent 68%),
-    linear-gradient(rgba(34, 211, 238, 0.032) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(34, 211, 238, 0.032) 1px, transparent 1px);
-  background-size: 100% 100%, 28px 28px, 28px 28px;
+    linear-gradient(rgba(34, 211, 238, 0.022) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(34, 211, 238, 0.022) 1px, transparent 1px);
+  background-size: 32px 32px;
   background-attachment: fixed;
   font-variant-numeric: tabular-nums;
 }
 
 [data-hud="terminal"] .header-gradient {
-  background: linear-gradient(180deg, rgba(4, 8, 15, 0.96), rgba(4, 8, 15, 0.90) 75%, rgba(4, 8, 15, 0.75)) !important;
+  background: rgba(6, 9, 15, 0.94) !important;
 }
 
 [data-hud="terminal"] .app-shell-header {
-  background: linear-gradient(180deg, rgba(8, 17, 30, 0.94), rgba(5, 11, 20, 0.92)) !important;
-  border-color: rgba(34, 211, 238, 0.28) !important;
-  border-radius: 0.9rem !important;
-  box-shadow:
-    inset 0 1px 0 rgba(34, 211, 238, 0.32),
-    0 14px 36px rgba(0, 0, 0, 0.6) !important;
+  background: #0b111b !important;
+  border-color: rgba(34, 211, 238, 0.22) !important;
+  border-radius: 0.75rem !important;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45) !important;
 }
 
 [data-hud="terminal"] .surface-panel {
   position: relative;
-  background: linear-gradient(180deg, rgba(9, 18, 31, 0.90) 0%, rgba(5, 11, 20, 0.92) 100%) !important;
-  border: 1px solid rgba(34, 211, 238, 0.22) !important;
-  border-radius: 0.85rem !important;
-  box-shadow:
-    inset 0 1px 0 rgba(34, 211, 238, 0.24),
-    0 18px 44px rgba(0, 0, 0, 0.58) !important;
+  background: #0b111b !important;
+  border: 1px solid rgba(34, 211, 238, 0.16) !important;
+  border-radius: 0.75rem !important;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.42) !important;
 }
 
 [data-hud="terminal"] .surface-panel::before {
   content: "";
   position: absolute;
   top: -1px;
-  left: 14px;
-  width: 42px;
+  left: 16px;
+  width: 32px;
   height: 2px;
-  background: #22d3ee;
-  box-shadow: 0 0 10px rgba(34, 211, 238, 0.85);
+  background: rgba(34, 211, 238, 0.75);
   pointer-events: none;
 }
 
 [data-hud="terminal"] .surface-panel::after {
-  content: "";
-  position: absolute;
-  bottom: -1px;
-  right: 14px;
-  width: 18px;
-  height: 2px;
-  background: rgba(34, 211, 238, 0.7);
-  pointer-events: none;
+  display: none;
 }
 
 [data-hud="terminal"] .glass-card {
-  background: rgba(8, 16, 28, 0.84) !important;
-  border: 1px solid rgba(34, 211, 238, 0.18) !important;
-  border-radius: 0.75rem !important;
-  box-shadow: inset 0 1px 0 rgba(34, 211, 238, 0.14), 0 10px 24px rgba(0, 0, 0, 0.45) !important;
+  background: #0d1522 !important;
+  border: 1px solid rgba(34, 211, 238, 0.14) !important;
+  border-radius: 0.65rem !important;
+  box-shadow: none !important;
 }
 
 [data-hud="terminal"] .glass-card:hover {
-  border-color: rgba(34, 211, 238, 0.42) !important;
-  box-shadow: 0 0 20px rgba(34, 211, 238, 0.12), 0 14px 32px rgba(0, 0, 0, 0.55) !important;
+  border-color: rgba(34, 211, 238, 0.34) !important;
+  box-shadow: none !important;
 }
 
-/* Signature SMART HUD section header: [■] TITLE + cyan hairline */
+/* Signature SMART HUD section header: subtle cyan indicator + crisp hairline */
 [data-hud="terminal"] .dashboard-section-label {
   position: relative;
   padding-bottom: 0.45rem;
-  border-bottom: 1px solid rgba(34, 211, 238, 0.22);
+  border-bottom: 1px solid rgba(34, 211, 238, 0.18);
   color: #67e8f9 !important;
 }
 
 [data-hud="terminal"] .dashboard-section-label::before {
   content: "";
   display: inline-block;
-  width: 0.5rem;
-  height: 0.5rem;
+  width: 0.42rem;
+  height: 0.42rem;
   margin-right: 0.45rem;
-  border: 1.5px solid #22d3ee;
-  background: rgba(34, 211, 238, 0.35);
-  box-shadow: 0 0 8px rgba(34, 211, 238, 0.65);
+  background: #22d3ee;
   flex-shrink: 0;
 }
 
@@ -2048,16 +2026,16 @@ h6,
   position: absolute;
   left: 0;
   bottom: -1px;
-  width: 34px;
+  width: 28px;
   height: 2px;
   background: #22d3ee;
 }
 
 [data-hud="terminal"] .dashboard-priority-card,
 [data-hud="terminal"] .dashboard-command-panel {
-  background: rgba(8, 16, 28, 0.88) !important;
-  border-color: rgba(34, 211, 238, 0.22) !important;
-  border-radius: 0.8rem !important;
+  background: #0c1320 !important;
+  border-color: rgba(34, 211, 238, 0.16) !important;
+  border-radius: 0.7rem !important;
 }
 
 /* Crisp cyan active pills & CTA buttons with guaranteed dark obsidian ink */
@@ -2069,7 +2047,7 @@ h6,
 [data-hud="terminal"] .chart-period-selector button[aria-pressed="true"] {
   background-color: #22d3ee !important;
   color: #031018 !important;
-  box-shadow: 0 0 16px rgba(34, 211, 238, 0.30) !important;
+  box-shadow: none !important;
 }
 
 [data-hud="terminal"] .bg-\[var\(--accent\)\] *,

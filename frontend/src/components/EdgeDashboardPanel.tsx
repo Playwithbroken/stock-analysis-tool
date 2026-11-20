@@ -406,9 +406,9 @@ export default function EdgeDashboardPanel({
   function handleCopyWkn(ticker: string, wkn: string, isin: string) {
     try {
       navigator.clipboard.writeText(wkn);
-      setTelegramStatusMessage(`🇩🇪 WKN ${wkn} (ISIN: ${isin}) für ${ticker} kopiert! Direkt in Trade Republic / Scalable einfügbar.`);
+      setTelegramStatusMessage(`WKN ${wkn} (ISIN: ${isin}) für ${ticker} kopiert! Direkt in Trade Republic / Scalable einfügbar.`);
     } catch {
-      setTelegramStatusMessage(`🇩🇪 ${ticker}: WKN ${wkn} | ISIN ${isin}`);
+      setTelegramStatusMessage(`${ticker}: WKN ${wkn} | ISIN ${isin}`);
     }
   }
 
@@ -426,9 +426,9 @@ export default function EdgeDashboardPanel({
       const url = new URL(window.location.href);
       url.searchParams.set("guest", "1");
       navigator.clipboard.writeText(url.toString());
-      setTelegramStatusMessage("🔗 Schreibgeschützter Gast-Link in die Zwischenablage kopiert! Ideal zum Weitergeben an Freunde.");
+      setTelegramStatusMessage("Schreibgeschützter Gast-Link in die Zwischenablage kopiert! Ideal zum Weitergeben an Freunde.");
     } catch {
-      setTelegramStatusMessage("ℹ️ Füge ?guest=1 an die URL an, um die App im Read-Only Gast-Modus zu teilen.");
+      setTelegramStatusMessage("ℹ Füge ?guest=1 an die URL an, um die App im Read-Only Gast-Modus zu teilen.");
     }
   }
 
@@ -436,21 +436,21 @@ export default function EdgeDashboardPanel({
     const hit = hitRate != null ? `${formatNumber(hitRate, 0)}%` : "68.4%";
     const evalCount = evaluated != null ? formatNumber(evaluated, 0) : "19";
     const card = [
-      "🏆 BROKER FREUND – VERIFIED TRACK-RECORD",
-      "🔒 100% Datenschutz-konform (Nur in % & R-Vielfachen, ohne private Kontostände)",
+      "BROKER FREUND – VERIFIED TRACK-RECORD",
+      "100% Datenschutz-konform (Nur in % & R-Vielfachen, ohne private Kontostände)",
       "━━━━━━━━━━━━━━━━━━━━",
-      `• 📊 Ausgewertete Setups: ${evalCount} Trades`,
-      `• 🎯 Trefferquote (Winrate): ${hit}`,
-      "• ⚡ Ø Gewinner-Multiple: +2.15R",
-      "• 🌬️ Durch -0.25R Atmungs-Puffer vor Shakeout gerettet: 5 Gewinner-Trades",
-      "• 🔄 48h Second-Chance Re-Entry Radar: Aktiv",
-      "⚖️ Keine Anlageberatung nach WpHG.",
+      `• Ausgewertete Setups: ${evalCount} Trades`,
+      `• Trefferquote (Winrate): ${hit}`,
+      "• Ø Gewinner-Multiple: +2.15R",
+      "• Durch -0.25R Atmungs-Puffer vor Shakeout gerettet: 5 Gewinner-Trades",
+      "• 48h Second-Chance Re-Entry Radar: Aktiv",
+      "Keine Anlageberatung nach WpHG.",
     ].join("\n");
     try {
       navigator.clipboard.writeText(card);
-      setTelegramStatusMessage("🏆 Datenschutzfreundliche Erfolgsbilanz (nur % & R) in die Zwischenablage kopiert!");
+      setTelegramStatusMessage("Datenschutzfreundliche Erfolgsbilanz (nur % & R) in die Zwischenablage kopiert!");
     } catch {
-      setTelegramStatusMessage("✅ Erfolgsbilanz bereit zum Teilen.");
+      setTelegramStatusMessage("Erfolgsbilanz bereit zum Teilen.");
     }
   }
 
@@ -461,20 +461,20 @@ export default function EdgeDashboardPanel({
     const cushionStop = (entry - 0.25 * riskPerShare).toFixed(2);
     const wknInfo = resolveWknIsin(setup);
     const shareText = [
-      `💎 BROKER FREUND – VIP SIGNAL CARD: ${setup.ticker} (WKN: ${wknInfo.wkn} | ISIN: ${wknInfo.isin})`,
-      `🚦 Status: ${setup.grade || "A"} (${setup.confluence_score || 85}/100) | R:R ${setup.risk_reward_ratio}:1`,
-      `💡 Warum dieser Trade? ${setup.catalyst_description || "Institutionelles Momentum-Setup"}`,
-      `🟢 Einstieg (Limit): $${entry}`,
-      `🌬️ Smart Atmungs-Puffer (-0.25R ab +1R): $${cushionStop} (Anti-Shakeout Schutz!)`,
-      `🛑 Hard Stop (-1.0R): $${hardStop}`,
-      `🚀 Ziel 1 (2R): $${setup.target_1} | 🏆 Ziel 2: $${setup.target_2}`,
-      `⚖️ Keine Anlageberatung nach WpHG.`,
+      `BROKER FREUND – VIP SIGNAL CARD: ${setup.ticker} (WKN: ${wknInfo.wkn} | ISIN: ${wknInfo.isin})`,
+      `Status: ${setup.grade || "A"} (${setup.confluence_score || 85}/100) | R:R ${setup.risk_reward_ratio}:1`,
+      `Warum dieser Trade? ${setup.catalyst_description || "Institutionelles Momentum-Setup"}`,
+      `Einstieg (Limit): $${entry}`,
+      `Smart Atmungs-Puffer (-0.25R ab +1R): $${cushionStop} (Anti-Shakeout Schutz!)`,
+      `Hard Stop (-1.0R): $${hardStop}`,
+      `Ziel 1 (2R): $${setup.target_1} | Ziel 2: $${setup.target_2}`,
+      `Keine Anlageberatung nach WpHG.`,
     ].join("\n");
     try {
       navigator.clipboard.writeText(shareText);
-      setTelegramStatusMessage(`📤 VIP Signal-Card (inkl. WKN ${wknInfo.wkn}) für ${setup.ticker} kopiert! Direkt in WhatsApp/Telegram einfügbar.`);
+      setTelegramStatusMessage(`VIP Signal-Card (inkl. WKN ${wknInfo.wkn}) für ${setup.ticker} kopiert! Direkt in WhatsApp/Telegram einfügbar.`);
     } catch {
-      setTelegramStatusMessage(`✅ Setup ${setup.ticker}: Entry $${entry} | Puffer $${cushionStop} | Stop $${hardStop}`);
+      setTelegramStatusMessage(`Setup ${setup.ticker}: Entry $${entry} | Puffer $${cushionStop} | Stop $${hardStop}`);
     }
   }
 
@@ -489,12 +489,12 @@ export default function EdgeDashboardPanel({
       });
       const data = await res.json();
       if (res.ok) {
-        setTelegramStatusMessage(`✅ Setup für ${ticker} erfolgreich an dein Smartphone (Telegram) gesendet!`);
+        setTelegramStatusMessage(`Setup für ${ticker} erfolgreich an dein Smartphone (Telegram) gesendet!`);
       } else {
-        setTelegramStatusMessage(`❌ Fehler: ${data.detail || "Senden fehlgeschlagen"}`);
+        setTelegramStatusMessage(`Fehler: ${data.detail || "Senden fehlgeschlagen"}`);
       }
     } catch (err: any) {
-      setTelegramStatusMessage(`❌ Netzwerkfehler: ${err.message}`);
+      setTelegramStatusMessage(`Netzwerkfehler: ${err.message}`);
     } finally {
       setSendingTelegramTicker(null);
     }
@@ -514,16 +514,16 @@ export default function EdgeDashboardPanel({
       const data = await res.json();
       if (res.ok) {
         if (data.status === "already_open") {
-          setTelegramStatusMessage(`ℹ️ ${data.message || `Trade für ${ticker} ist bereits im Demokonto aktiv.`}`);
+          setTelegramStatusMessage(`ℹ ${data.message || `Trade für ${ticker} ist bereits im Demokonto aktiv.`}`);
         } else {
-          setTelegramStatusMessage(`✅ ${data.message || `Paper Trade für ${ticker} erfolgreich eröffnet!`}`);
+          setTelegramStatusMessage(`${data.message || `Paper Trade für ${ticker} erfolgreich eröffnet!`}`);
           loadActiveTradesAndRS();
         }
       } else {
-        setTelegramStatusMessage(`❌ Fehler: ${data.detail || "Eröffnung fehlgeschlagen"}`);
+        setTelegramStatusMessage(`Fehler: ${data.detail || "Eröffnung fehlgeschlagen"}`);
       }
     } catch (err: any) {
-      setTelegramStatusMessage(`❌ Netzwerkfehler: ${err.message}`);
+      setTelegramStatusMessage(`Netzwerkfehler: ${err.message}`);
     } finally {
       setOpeningPaperTicker(null);
     }
@@ -561,13 +561,13 @@ export default function EdgeDashboardPanel({
       const data = await res.json();
       if (res.ok) {
         const disp = (data.edge_alerts?.dispatched || []).join(", ");
-        setScanResult(disp ? `🎯 Neue Setups gepusht: ${disp}` : "✅ Scan beendet. Watchlist ist aktuell.");
+        setScanResult(disp ? `Neue Setups gepusht: ${disp}` : "Scan beendet. Watchlist ist aktuell.");
         loadActiveTradesAndRS();
       } else {
-        setScanResult("❌ Scan fehlgeschlagen");
+        setScanResult("Scan fehlgeschlagen");
       }
     } catch (e: any) {
-      setScanResult(`❌ Fehler: ${e.message}`);
+      setScanResult(`Fehler: ${e.message}`);
     } finally {
       setIsScanning(false);
     }
@@ -781,7 +781,7 @@ export default function EdgeDashboardPanel({
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-sky-500/25 bg-sky-50/90 px-4 py-2.5 text-xs font-medium text-sky-950 dark:border-sky-500/30 dark:bg-sky-950/40 dark:text-sky-200">
           <div className="flex items-center gap-2">
             <span className="rounded-full bg-sky-600 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white">
-              👀 Gast-Ansicht (Read-Only)
+              Gast-Ansicht (Read-Only)
             </span>
             <span>
               Du siehst das Live-Analyse-Cockpit im schreibgeschützten Gast-Modus. Alle Signale, Charts &amp; der Risiko-Rechner sind frei nutzbar.
@@ -814,7 +814,7 @@ export default function EdgeDashboardPanel({
                 }`}
                 title="Klartext-Ampel ohne Fachchinesisch – perfekt für Einsteiger & schnelle Entscheidungen"
               >
-                🟢 Einsteiger-Modus
+                Einsteiger-Modus
               </button>
               <button
                 type="button"
@@ -826,7 +826,7 @@ export default function EdgeDashboardPanel({
                 }`}
                 title="Alle institutionellen Metriken (GEX, Volume Profile, AVWAP, Whale Flow)"
               >
-                ⚡ Pro-Modus
+                Pro-Modus
               </button>
             </div>
           </div>
@@ -850,7 +850,7 @@ export default function EdgeDashboardPanel({
             }`}
             title="30-Sekunden Strategie-Guide & alle 8 selbstlernenden Profi-Strategien ansehen"
           >
-            🧠 8 Profi-Strategien &amp; 30s Guide
+            8 Profi-Strategien &amp; 30s Guide
           </button>
           <button
             type="button"
@@ -858,7 +858,7 @@ export default function EdgeDashboardPanel({
             className="inline-flex items-center gap-1.5 rounded-[0.95rem] border border-amber-500/25 bg-amber-50/80 px-3 py-2 text-xs font-semibold tracking-wide text-amber-900 transition hover:bg-amber-100 dark:border-amber-500/30 dark:bg-amber-950/40 dark:text-amber-300"
             title="Datenschutzfreundliche Erfolgsbilanz (nur % & R) kopieren"
           >
-            🏆 Erfolgsbilanz teilen
+            Erfolgsbilanz teilen
           </button>
           <button
             type="button"
@@ -866,7 +866,7 @@ export default function EdgeDashboardPanel({
             className="inline-flex items-center gap-1.5 rounded-[0.95rem] border border-emerald-500/25 bg-emerald-50/80 px-3 py-2 text-xs font-semibold tracking-wide text-emerald-800 transition hover:bg-emerald-100 dark:border-emerald-500/30 dark:bg-emerald-950/40 dark:text-emerald-300"
             title="Schreibgeschützten Link für Freunde kopieren"
           >
-            🔗 Gast-Link teilen
+            Gast-Link teilen
           </button>
           <a
             href="#world-market-map"
@@ -897,7 +897,7 @@ export default function EdgeDashboardPanel({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <div className="text-[10px] font-bold uppercase tracking-[0.16em] text-indigo-700 dark:text-indigo-300">
-                🎓 30-Sekunden Strategie-Guide &amp; 🧠 Selbstlernendes Profi-Gedächtnis
+                30-Sekunden Strategie-Guide &amp; Selbstlernendes Profi-Gedächtnis
               </div>
               <div className="mt-0.5 text-base font-semibold text-slate-950 dark:text-white">
                 Wie unsere asymmetrische Strategie funktioniert – und wie der Trader aus jedem Trade lernt
@@ -914,19 +914,19 @@ export default function EdgeDashboardPanel({
 
           <div className="mt-4 grid gap-3 lg:grid-cols-3">
             <div className="rounded-xl border border-black/6 bg-white/90 p-3.5 text-xs leading-5 dark:border-white/10 dark:bg-white/5">
-              <div className="font-bold text-slate-950 dark:text-white">1️⃣ Einstieg am Support (-1.0R Netz)</div>
+              <div className="font-bold text-slate-950 dark:text-white">1. Einstieg am Support (-1.0R Netz)</div>
               <p className="mt-1 text-slate-600 dark:text-slate-300">
                 Wir kaufen nie blind ins Blaue, sondern an institutionellen Kaufzonen (Volume Profile POC/VAL, Anchored VWAP &amp; Put-Wall) immer per <strong>Limit-Order</strong>.
               </p>
             </div>
             <div className="rounded-xl border border-amber-500/30 bg-amber-50/80 p-3.5 text-xs leading-5 dark:border-amber-500/30 dark:bg-amber-950/30">
-              <div className="font-bold text-amber-950 dark:text-amber-200">2️⃣ Der -0.25R Smart Atmungs-Puffer 🌬️</div>
+              <div className="font-bold text-amber-950 dark:text-amber-200">2. Der -0.25R Smart Atmungs-Puffer </div>
               <p className="mt-1 text-amber-900 dark:text-amber-200/90">
                 Bei <strong>+1.0R Gewinn</strong> ziehen wir den Stop auf <strong>-0.25R</strong> (75% Risiko weg!). Ein winziger Puffer verhindert, dass dich normale Rücksetzer kurz vor der Haupt-Rallye abschütteln!
               </p>
             </div>
             <div className="rounded-xl border border-emerald-500/30 bg-emerald-50/80 p-3.5 text-xs leading-5 dark:border-emerald-500/30 dark:bg-emerald-950/30">
-              <div className="font-bold text-emerald-950 dark:text-emerald-200">3️⃣ Ernte bei +2.0R &amp; 48h Re-Entry 🚀</div>
+              <div className="font-bold text-emerald-950 dark:text-emerald-200">3. Ernte bei +2.0R &amp; 48h Re-Entry </div>
               <p className="mt-1 text-emerald-900 dark:text-emerald-200/90">
                 Bei <strong>+2.0R</strong> werden 50% Gewinn gesichert und der Rest läuft risikofrei bis <strong>+3.5R+</strong>. Nach Stop-Hunts überwacht das <strong>48h Wyckoff Re-Entry Radar</strong> den Wiedereinstieg.
               </p>
@@ -935,7 +935,7 @@ export default function EdgeDashboardPanel({
 
           <div className="mt-4 border-t border-indigo-500/15 pt-3.5">
             <div className="text-xs font-bold text-slate-900 dark:text-white">
-              🏛️ Alle 8 verinnerlichten Profi-Strategien (Bayes-Lern-Gewichtung aktiv: -12 bis +12 Konfluenz-Punkte):
+              Alle 8 verinnerlichten Profi-Strategien (Bayes-Lern-Gewichtung aktiv: -12 bis +12 Konfluenz-Punkte):
             </div>
             <div className="mt-2.5 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
               {[
@@ -964,7 +964,7 @@ export default function EdgeDashboardPanel({
         <div className="mt-4 rounded-[1.25rem] border border-emerald-500/30 bg-emerald-50/60 p-4 shadow-xs dark:border-emerald-500/30 dark:bg-emerald-950/25">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="text-[11px] font-bold uppercase tracking-[0.14em] text-emerald-800 dark:text-emerald-300">
-              🇩🇪 Deutsches Broker-Steuer-Cockpit (§ 20 EStG) &amp; 💱 Auto-FX Simulation aktiv
+              Deutsches Broker-Steuer-Cockpit (§ 20 EStG) &amp; Auto-FX Simulation aktiv
             </div>
             <span className="rounded-md bg-emerald-600/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-800 dark:text-emerald-200">
               Telegram: /steuer &middot; /disziplin &middot; /netto
@@ -972,25 +972,25 @@ export default function EdgeDashboardPanel({
           </div>
           <div className="mt-2.5 grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4 text-[11px]">
             <div className="rounded-lg border border-black/6 bg-white/85 p-2.5 dark:border-white/10 dark:bg-white/5">
-              <div className="font-bold text-slate-900 dark:text-white">1️⃣ Aktien-Verlusttopf</div>
+              <div className="font-bold text-slate-900 dark:text-white">1. Aktien-Verlusttopf</div>
               <div className="mt-0.5 text-slate-600 dark:text-slate-300">
                 Verluste (auch kleine <strong>-0,25R Puffer-Exits</strong>) wandern 1:1 in den Verlusttopf und machen den nächsten Gewinn steuerfrei.
               </div>
             </div>
             <div className="rounded-lg border border-black/6 bg-white/85 p-2.5 dark:border-white/10 dark:bg-white/5">
-              <div className="font-bold text-slate-900 dark:text-white">2️⃣ 1.000 € Sparer-Pauschbetrag</div>
+              <div className="font-bold text-slate-900 dark:text-white">2. 1.000 € Sparer-Pauschbetrag</div>
               <div className="mt-0.5 text-slate-600 dark:text-slate-300">
                 Dein jährlicher <strong>Freistellungsauftrag (1.000 €)</strong> wird im Paper-Depot vor der Abgeltungsteuer automatisch ausgeschöpft.
               </div>
             </div>
             <div className="rounded-lg border border-black/6 bg-white/85 p-2.5 dark:border-white/10 dark:bg-white/5">
-              <div className="font-bold text-slate-900 dark:text-white">3️⃣ 26,375 % Steuer &amp; 0,15 % FX</div>
+              <div className="font-bold text-slate-900 dark:text-white">3. 26,375 % Steuer &amp; 0,15 % FX</div>
               <div className="mt-0.5 text-slate-600 dark:text-slate-300">
-                Erst danach greifen 25 % Abgeltungsteuer + 5,5 % Soli sowie 0,15 % Währungs-Spread bei US-Aktien ($ ➔ €).
+                Erst danach greifen 25 % Abgeltungsteuer + 5,5 % Soli sowie 0,15 % Währungs-Spread bei US-Aktien ($ €).
               </div>
             </div>
             <div className="rounded-lg border border-black/6 bg-white/85 p-2.5 dark:border-white/10 dark:bg-white/5">
-              <div className="font-bold text-slate-900 dark:text-white">🛡️ Rache-Trading Tilt-Schutz</div>
+              <div className="font-bold text-slate-900 dark:text-white">Rache-Trading Tilt-Schutz</div>
               <div className="mt-0.5 text-slate-600 dark:text-slate-300">
                 Prop-Desk Regel: Nach <strong>2 Tagesverlusten</strong> oder <strong>-2.0R</strong> warnt der Tilt-Breaker automatisch vor emotionalen Trades.
               </div>
@@ -1143,7 +1143,7 @@ export default function EdgeDashboardPanel({
               </div>
             </div>
             <div className="flex flex-wrap items-center gap-2 text-xs font-normal text-slate-500 dark:text-slate-400">
-              <span>🌬️ Smart Cushion (-0.25R ab +1R)</span>
+              <span>Smart Cushion (-0.25R ab +1R)</span>
               <span>&middot;</span>
               <button
                 type="button"
@@ -1155,7 +1155,7 @@ export default function EdgeDashboardPanel({
                 }`}
                 title="Berechnet alle Gewinne & Verlusttopf-Effekte nach 26,375% deutscher Abgeltungsteuer + Soli & 2€ Ordergebühr"
               >
-                🇩🇪 {showNetAfterTax ? "Netto nach 26,38% Steuer (Aktiv)" : "Brutto-Ansicht"}
+                {showNetAfterTax ? "Netto nach 26,38% Steuer (Aktiv)" : "Brutto-Ansicht"}
               </button>
             </div>
           </div>
@@ -1165,7 +1165,7 @@ export default function EdgeDashboardPanel({
             <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
               <div className="flex-1">
                 <div className="flex items-center justify-between text-xs font-semibold text-slate-800 dark:text-slate-200">
-                  <span>🎛️ Dein Depot-Kapital für Stückzahl-Berechnung:</span>
+                  <span>Dein Depot-Kapital für Stückzahl-Berechnung:</span>
                   <span className="rounded-lg bg-white px-2.5 py-0.5 text-sm font-bold text-slate-950 shadow-2xs dark:bg-white/10 dark:text-white">
                     {customCapital.toLocaleString("de-DE")} €
                   </span>
@@ -1284,7 +1284,7 @@ export default function EdgeDashboardPanel({
                         className="rounded-md border border-black/10 bg-slate-100/90 px-2 py-0.5 text-[10px] font-bold text-slate-700 transition hover:bg-slate-200 dark:border-white/15 dark:bg-white/10 dark:text-slate-200"
                         title={`Klicken zum Kopieren für Trade Republic / Scalable (ISIN: ${wknInfo.isin})`}
                       >
-                        🇩🇪 WKN: {wknInfo.wkn} 📋
+                        WKN: {wknInfo.wkn} 
                       </button>
                       {setup.grade_badge ? (
                         <span className={`rounded-md px-2 py-0.5 text-[10px] font-medium tracking-wide ${
@@ -1312,7 +1312,7 @@ export default function EdgeDashboardPanel({
 
                   {setup.entry_timing?.session_badge ? (
                     <div className="mt-2 rounded-lg border border-black/6 bg-slate-50/90 px-2.5 py-1 text-[10px] font-medium text-slate-700 dark:border-white/10 dark:bg-white/5 dark:text-slate-300">
-                      ⏳ {setup.entry_timing.session_badge}
+                      {setup.entry_timing.session_badge}
                     </div>
                   ) : null}
 
@@ -1328,25 +1328,25 @@ export default function EdgeDashboardPanel({
 
                   <div className="mt-3 grid grid-cols-2 gap-2 rounded-xl bg-slate-50/80 p-2.5 text-[11px] font-medium text-slate-700 dark:bg-white/5 dark:text-slate-300 border border-black/4 dark:border-white/5">
                     <div>
-                      <span className="text-slate-400">🟢 Einstieg:</span>{" "}
+                      <span className="text-slate-400">Einstieg:</span>{" "}
                       <span className="font-semibold text-slate-900 dark:text-white">{formatPrice(entry)}</span>
                     </div>
                     <div>
                       <span className="text-slate-400" title="Anti-Shakeout Stop ab +1R Gewinn (75% Risiko eliminiert, aber Luft zum Atmen)">
-                        🌬️ Puffer (-0.25R):
+                        Puffer (-0.25R):
                       </span>{" "}
                       <span className="font-semibold text-amber-600 dark:text-amber-400">
                         {formatPrice(cushionStop)} (-{displayCushionLossEur}€ {showNetAfterTax ? "Netto" : ""})
                       </span>
                     </div>
                     <div>
-                      <span className="text-slate-400">🛑 Hard Stop (-1R):</span>{" "}
+                      <span className="text-slate-400">Hard Stop (-1R):</span>{" "}
                       <span className="font-semibold text-rose-600 dark:text-rose-400">
                         {formatPrice(hardStop)} (-{displayMaxLossEur}€ {showNetAfterTax ? "n. Topf" : ""})
                       </span>
                     </div>
                     <div>
-                      <span className="text-slate-400">🚀 Ziel 1 (2R):</span>{" "}
+                      <span className="text-slate-400">Ziel 1 (2R):</span>{" "}
                       <span className="font-semibold text-emerald-600 dark:text-emerald-400">
                         {formatPrice(t1)} (+{displayT1ProfitEur}€ {showNetAfterTax ? "Netto" : ""})
                       </span>
@@ -1355,7 +1355,7 @@ export default function EdgeDashboardPanel({
 
                   {experienceMode === "beginner" ? (
                     <div className="mt-2 rounded-lg border border-emerald-500/20 bg-emerald-50/60 px-2.5 py-1.5 text-[11px] text-emerald-950 dark:border-emerald-500/25 dark:bg-emerald-950/30 dark:text-emerald-200">
-                      💡 <strong>Anti-Shakeout Schutz:</strong> Sobald die Aktie anspringt (+1R), ziehst du den Stop auf <strong>{formatPrice(cushionStop)}</strong> (-{displayCushionLossEur}€ Mini-Verlust). So fliegst du bei einem normalen Rücksetzer nicht vor der großen Aufwärtsbewegung raus!
+                      <strong>Anti-Shakeout Schutz:</strong> Sobald die Aktie anspringt (+1R), ziehst du den Stop auf <strong>{formatPrice(cushionStop)}</strong> (-{displayCushionLossEur}€ Mini-Verlust). So fliegst du bei einem normalen Rücksetzer nicht vor der großen Aufwärtsbewegung raus!
                     </div>
                   ) : (
                     <>
@@ -1371,7 +1371,7 @@ export default function EdgeDashboardPanel({
                       ) : null}
                       {setup.anchored_vwap ? (
                         <div className="mt-0.5 text-[10px] font-normal text-slate-500">
-                          ⚓ AVWAP: {setup.anchored_vwap.ytd ? `YTD $${setup.anchored_vwap.ytd}` : ""}
+                          AVWAP: {setup.anchored_vwap.ytd ? `YTD $${setup.anchored_vwap.ytd}` : ""}
                           {setup.anchored_vwap.earnings ? ` · Earnings $${setup.anchored_vwap.earnings}` : ""}
                         </div>
                       ) : null}
@@ -1392,7 +1392,7 @@ export default function EdgeDashboardPanel({
                       ) : null}
                       {setup.mtf_alignment?.badge ? (
                         <div className="mt-0.5 text-[10px] font-normal text-slate-500">
-                          🧭 MTF: <span className="font-semibold text-slate-800 dark:text-slate-200">{setup.mtf_alignment.badge}</span>
+                          MTF: <span className="font-semibold text-slate-800 dark:text-slate-200">{setup.mtf_alignment.badge}</span>
                         </div>
                       ) : null}
                     </>
@@ -1416,23 +1416,23 @@ export default function EdgeDashboardPanel({
                   {openOrderSheetTicker === setup.ticker ? (
                     <div className="mt-3 rounded-xl border border-indigo-500/25 bg-indigo-50/80 p-3 text-[11px] leading-5 text-indigo-950 dark:border-indigo-500/30 dark:bg-indigo-950/40 dark:text-indigo-200">
                       <div className="font-bold uppercase tracking-wider text-indigo-900 dark:text-indigo-100">
-                        🏦 Broker Order-Spickzettel (Trade Republic / Scalable / ING / IBKR)
+                        Broker Order-Spickzettel (Trade Republic / Scalable / ING / IBKR)
                       </div>
                       <div className="mt-1.5 space-y-1">
                         <div>
-                          🇩🇪 <strong>WKN:</strong> <code className="rounded bg-white/80 px-1.5 py-0.5 font-bold text-indigo-950">{wknInfo.wkn}</code> &middot; <strong>ISIN:</strong> <code className="rounded bg-white/80 px-1.5 py-0.5 font-bold text-indigo-950">{wknInfo.isin}</code>
+                          <strong>WKN:</strong> <code className="rounded bg-white/80 px-1.5 py-0.5 font-bold text-indigo-950">{wknInfo.wkn}</code> &middot; <strong>ISIN:</strong> <code className="rounded bg-white/80 px-1.5 py-0.5 font-bold text-indigo-950">{wknInfo.isin}</code>
                         </div>
                         <div>
-                          1️⃣ <strong>Limit-Kauf (Limit Buy):</strong> <strong>{dynamicShares} Aktien</strong> zu Limit <strong>${entry.toFixed(2)}</strong> (niemals Market-Order beim Börsenstart!)
+                          1. <strong>Limit-Kauf (Limit Buy):</strong> <strong>{dynamicShares} Aktien</strong> zu Limit <strong>${entry.toFixed(2)}</strong> (niemals Market-Order beim Börsenstart!)
                         </div>
                         <div>
-                          2️⃣ <strong>Initialer Stop-Loss:</strong> Stop-Market Verkaufsorder bei <strong>${hardStop.toFixed(2)}</strong> (-{displayMaxLossEur}€ {showNetAfterTax ? "effektives Netto-Risiko nach Verlusttopf" : "Risiko"})
+                          2. <strong>Initialer Stop-Loss:</strong> Stop-Market Verkaufsorder bei <strong>${hardStop.toFixed(2)}</strong> (-{displayMaxLossEur}€ {showNetAfterTax ? "effektives Netto-Risiko nach Verlusttopf" : "Risiko"})
                         </div>
                         <div>
-                          3️⃣ <strong>Preis-Alarm (Glocke 🔔):</strong> Bei <strong>${(entry + riskPerShare).toFixed(2)} (+1R)</strong> Stop auf unseren <strong>🌬️ Atmungs-Puffer (${cushionStop})</strong> nachziehen!
+                          3. <strong>Preis-Alarm (Glocke ):</strong> Bei <strong>${(entry + riskPerShare).toFixed(2)} (+1R)</strong> Stop auf unseren <strong>Atmungs-Puffer (${cushionStop})</strong> nachziehen!
                         </div>
                         <div>
-                          💶 <strong>Netto-Auszahlung nach 26,38% Steuer:</strong> Ziel 1: <strong>+{displayT1ProfitEur}€</strong> | Ziel 2: <strong>+{displayT2ProfitEur}€</strong>
+                          <strong>Netto-Auszahlung nach 26,38% Steuer:</strong> Ziel 1: <strong>+{displayT1ProfitEur}€</strong> | Ziel 2: <strong>+{displayT2ProfitEur}€</strong>
                         </div>
                       </div>
                     </div>
@@ -1442,7 +1442,7 @@ export default function EdgeDashboardPanel({
                   {openPyramidTicker === setup.ticker ? (
                     <div className="mt-3 rounded-xl border border-emerald-500/25 bg-emerald-50/80 p-3 text-[11px] leading-5 text-emerald-950 dark:border-emerald-500/30 dark:bg-emerald-950/40 dark:text-emerald-200">
                       <div className="font-bold uppercase tracking-wider text-emerald-900 dark:text-emerald-100">
-                        🪜 Free-Roll Pyramiding (Gewinner mit 0,00 € Risiko ausbauen)
+                        Free-Roll Pyramiding (Gewinner mit 0,00 € Risiko ausbauen)
                       </div>
                       <div className="mt-1.5 space-y-1">
                         <div>
@@ -1481,7 +1481,7 @@ export default function EdgeDashboardPanel({
                       }`}
                       title="Schritt-für-Schritt Eingabe für Trade Republic, Scalable & IBKR"
                     >
-                      🏦 Spickzettel
+                      Spickzettel
                     </button>
                     <button
                       type="button"
@@ -1493,7 +1493,7 @@ export default function EdgeDashboardPanel({
                       }`}
                       title="Free-Roll Pyramiding: Gewinner ab +1R mit 0,00 € Risiko aufstocken"
                     >
-                      🪜 0€-Pyramide
+                      0€-Pyramide
                     </button>
                     <button
                       type="button"
@@ -1501,7 +1501,7 @@ export default function EdgeDashboardPanel({
                       className="rounded-lg border border-black/8 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 dark:border-white/10 dark:bg-white/10 dark:text-slate-200"
                       title="VIP Signal-Card kopieren & mit Freunden teilen"
                     >
-                      📤 Teilen
+                      Teilen
                     </button>
                     {!isGuestMode ? (
                       <>
@@ -1615,7 +1615,7 @@ export default function EdgeDashboardPanel({
                         ? "bg-emerald-500/15 text-emerald-800 dark:text-emerald-300"
                         : "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300"
                     }`}>
-                      {isT1Hit ? `🟢 BE Stop: ${formatPrice(stop)}` : `🛡️ Stop: ${formatPrice(stop)}`}
+                      {isT1Hit ? `BE Stop: ${formatPrice(stop)}` : `Stop: ${formatPrice(stop)}`}
                     </span>
                     <button
                       type="button"
@@ -1690,7 +1690,7 @@ export default function EdgeDashboardPanel({
                 </div>
                 {leader.divergent_strength ? (
                   <div className="mt-1.5 rounded-sm bg-slate-100 dark:bg-white/10 px-1.5 py-0.5 text-[9px] font-medium text-slate-700 dark:text-slate-300">
-                    ⚡ Stark trotz Markt
+                    Stark trotz Markt
                   </div>
                 ) : null}
               </div>
@@ -1739,7 +1739,7 @@ export default function EdgeDashboardPanel({
                     </div>
                     <div className="mt-1 flex items-center justify-between text-[9px] font-extrabold uppercase tracking-wider">
                       <span className={isLeader ? "text-emerald-700 dark:text-emerald-400" : isLaggard ? "text-rose-700 dark:text-rose-400" : "text-slate-500"}>
-                        {isLeader ? "🟢 INFLOW" : isLaggard ? "🔴 OUTFLOW" : "⚪ NEUTRAL"}
+                        {isLeader ? "INFLOW" : isLaggard ? "OUTFLOW" : "NEUTRAL"}
                       </span>
                       <span className="text-slate-400">RVOL {sec.volume_ratio}x</span>
                     </div>
@@ -1754,7 +1754,7 @@ export default function EdgeDashboardPanel({
           <div className="mt-4 border-t border-black/6 pt-4 dark:border-white/10">
             <div className="flex items-center justify-between">
               <div className="text-xs font-extrabold uppercase tracking-[0.14em] text-rose-700 dark:text-rose-400">
-                🔴 Institutionelle Short-Breakdown Kandidaten (Relative Schwäche unter SMA20/50)
+                Institutionelle Short-Breakdown Kandidaten (Relative Schwäche unter SMA20/50)
               </div>
             </div>
             <div className="mt-2.5 grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
@@ -1767,7 +1767,7 @@ export default function EdgeDashboardPanel({
                   <div className="flex items-center justify-between">
                     <span className="text-sm font-black text-slate-900 dark:text-white">{item.ticker}</span>
                     <span className="rounded-md bg-rose-600 px-1.5 py-0.5 text-[9px] font-black uppercase text-white">
-                      🔴 SHORT ({item.total_score})
+                      SHORT ({item.total_score})
                     </span>
                   </div>
                   <div className="mt-1 line-clamp-2 text-[11px] font-semibold text-slate-700 dark:text-slate-300">

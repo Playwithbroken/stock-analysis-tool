@@ -431,7 +431,7 @@ export default function TailRiskTerminal({
             </div>
             {data.distribution.is_fat_tailed && (
               <span className="rounded-full bg-rose-500/15 px-2.5 py-0.5 text-[11px] font-bold text-rose-700 dark:text-rose-300">
-                ⚠️ Fat Tails erkannt: Crash-Wahrscheinlichkeit höher als bei Normalverteilung
+                Fat Tails erkannt: Crash-Wahrscheinlichkeit höher als bei Normalverteilung
               </span>
             )}
           </div>

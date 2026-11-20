@@ -350,7 +350,7 @@ export default function DCFValuationModel({
                   : 'text-slate-500 hover:text-slate-900 dark:text-neutral-400'
               }`}
             >
-              <span>🐻</span> Bär
+              Bär
             </button>
             <button
               onClick={() => applyScenario('base')}
@@ -360,7 +360,7 @@ export default function DCFValuationModel({
                   : 'text-slate-500 hover:text-slate-900 dark:text-neutral-400'
               }`}
             >
-              <span>⚖️</span> Basis
+              Basis
             </button>
             <button
               onClick={() => applyScenario('bull')}
@@ -370,7 +370,7 @@ export default function DCFValuationModel({
                   : 'text-slate-500 hover:text-slate-900 dark:text-neutral-400'
               }`}
             >
-              <span>🐂</span> Bulle
+              Bulle
             </button>
           </div>
 

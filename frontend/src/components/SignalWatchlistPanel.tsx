@@ -84,14 +84,14 @@ interface SignalWatchlistPanelProps {
 
 export function getTickerBadge(ticker: string) {
   const sym = String(ticker || "").toUpperCase().trim();
-  if (sym.endsWith(".DE") || sym.endsWith(".F")) return { flag: "🇩🇪", region: "DAX / Deutschland", currency: "EUR" };
-  if (sym.endsWith(".AS")) return { flag: "🇳🇱", region: "AEX / Niederlande", currency: "EUR" };
-  if (sym.endsWith(".PA")) return { flag: "🇫🇷", region: "CAC / Frankreich", currency: "EUR" };
-  if (sym.endsWith(".MI")) return { flag: "🇮🇹", region: "MIB / Italien", currency: "EUR" };
-  if (sym.endsWith(".MC")) return { flag: "🇪🇸", region: "IBEX / Spanien", currency: "EUR" };
-  if (sym.endsWith(".L")) return { flag: "🇬🇧", region: "LSE / UK", currency: "GBP" };
-  if (sym.endsWith("-USD")) return { flag: "🪙", region: "Crypto", currency: "USD" };
-  return { flag: "🇺🇸", region: "US Markt", currency: "USD" };
+  if (sym.endsWith(".DE") || sym.endsWith(".F")) return { flag: "", region: "DAX / Deutschland", currency: "EUR" };
+  if (sym.endsWith(".AS")) return { flag: "", region: "AEX / Niederlande", currency: "EUR" };
+  if (sym.endsWith(".PA")) return { flag: "", region: "CAC / Frankreich", currency: "EUR" };
+  if (sym.endsWith(".MI")) return { flag: "", region: "MIB / Italien", currency: "EUR" };
+  if (sym.endsWith(".MC")) return { flag: "", region: "IBEX / Spanien", currency: "EUR" };
+  if (sym.endsWith(".L")) return { flag: "", region: "LSE / UK", currency: "GBP" };
+  if (sym.endsWith("-USD")) return { flag: "", region: "Crypto", currency: "USD" };
+  return { flag: "", region: "US Markt", currency: "USD" };
 }
 
 const initialForm = { kind: "ticker", value: "" };
@@ -331,14 +331,14 @@ export default function SignalWatchlistPanel({
       if (res.ok) {
         setTradeActionMessage(
           json.sent_to_telegram
-            ? "🎙️ Audio-Briefing erfolgreich generiert und direkt an Telegram gesendet!"
-            : "🎙️ Audio-Briefing generiert! (Telegram nicht konfiguriert)"
+            ? "Audio-Briefing erfolgreich generiert und direkt an Telegram gesendet!"
+            : "Audio-Briefing generiert! (Telegram nicht konfiguriert)"
         );
       } else {
-        setTradeActionMessage(`❌ Audio-Briefing Fehler: ${json.detail || "Konnte nicht erstellt werden"}`);
+        setTradeActionMessage(`Audio-Briefing Fehler: ${json.detail || "Konnte nicht erstellt werden"}`);
       }
     } catch (err: any) {
-      setTradeActionMessage(`❌ Fehler: ${err.message}`);
+      setTradeActionMessage(`Fehler: ${err.message}`);
     } finally {
       setVoiceLoading(false);
     }
@@ -355,14 +355,14 @@ export default function SignalWatchlistPanel({
       });
       const resData = await res.json();
       if (res.ok) {
-        setTradeActionMessage(`✂️ 50% Teilverkauf für ${ticker} gebucht! Restposition auf Break-Even gesichert.`);
+        setTradeActionMessage(`50% Teilverkauf für ${ticker} gebucht! Restposition auf Break-Even gesichert.`);
         if (onRefresh) onRefresh();
         if (selectedRadarTicker) loadRadar(selectedRadarTicker);
       } else {
-        setTradeActionMessage(`❌ ${resData.detail || "Scale-Out fehlgeschlagen."}`);
+        setTradeActionMessage(`${resData.detail || "Scale-Out fehlgeschlagen."}`);
       }
     } catch (e: any) {
-      setTradeActionMessage(`❌ Fehler: ${e.message}`);
+      setTradeActionMessage(`Fehler: ${e.message}`);
     } finally {
       setActionLoading(false);
     }
@@ -379,13 +379,13 @@ export default function SignalWatchlistPanel({
       });
       const resData = await res.json();
       if (res.ok) {
-        setTradeActionMessage(`✅ ${resData.message || `Paper Trade für ${ticker} gebucht!`}`);
+        setTradeActionMessage(`${resData.message || `Paper Trade für ${ticker} gebucht!`}`);
         if (onRefresh) onRefresh();
       } else {
-        setTradeActionMessage(`❌ ${resData.detail || "Fehler beim Buchen."}`);
+        setTradeActionMessage(`${resData.detail || "Fehler beim Buchen."}`);
       }
     } catch (e: any) {
-      setTradeActionMessage(`❌ Fehler: ${e.message}`);
+      setTradeActionMessage(`Fehler: ${e.message}`);
     } finally {
       setActionLoading(false);
     }
@@ -402,12 +402,12 @@ export default function SignalWatchlistPanel({
       });
       const resData = await res.json();
       if (res.ok) {
-        setTradeActionMessage(`📲 Setup für ${ticker} direkt an dein Smartphone gesendet!`);
+        setTradeActionMessage(`Setup für ${ticker} direkt an dein Smartphone gesendet!`);
       } else {
-        setTradeActionMessage(`❌ ${resData.detail || "Telegram-Versand fehlgeschlagen."}`);
+        setTradeActionMessage(`${resData.detail || "Telegram-Versand fehlgeschlagen."}`);
       }
     } catch (e: any) {
-      setTradeActionMessage(`❌ Fehler: ${e.message}`);
+      setTradeActionMessage(`Fehler: ${e.message}`);
     } finally {
       setActionLoading(false);
     }
@@ -654,7 +654,7 @@ export default function SignalWatchlistPanel({
                 <span>
                   {item.kind === "ticker"
                     ? `${badge?.flag} ${item.value}`
-                    : `🏛️ House: ${item.value}`}
+                    : `House: ${item.value}`}
                 </span>
                 {badge ? (
                   <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[9px] font-semibold text-slate-500 lowercase">
@@ -708,7 +708,7 @@ export default function SignalWatchlistPanel({
                     onClick={() => setForm(idea)}
                     className="rounded-full border border-black/8 bg-white px-3 py-2 text-[11px] font-bold uppercase tracking-[0.16em] text-slate-700 hover:border-[var(--accent)]/30 hover:bg-slate-50 transition-colors"
                   >
-                    {idea.kind === "ticker" ? `${badge?.flag} ${idea.value}` : `🏛️ House: ${idea.value}`}
+                    {idea.kind === "ticker" ? `${badge?.flag} ${idea.value}` : `House: ${idea.value}`}
                   </button>
                 );
               })}
@@ -742,7 +742,7 @@ export default function SignalWatchlistPanel({
               className="rounded-xl border border-black/8 bg-white px-3 py-2 text-[11px] font-extrabold uppercase tracking-[0.18em] text-slate-700 shadow-sm transition-colors hover:bg-slate-50 flex items-center gap-1.5"
               title="Vollständiges Journal als CSV herunterladen"
             >
-              📥 Journal (CSV)
+              Journal (CSV)
             </a>
             <a
               href="/api/trading/journal/export?format=markdown"
@@ -750,35 +750,35 @@ export default function SignalWatchlistPanel({
               className="rounded-xl border border-black/8 bg-white px-3 py-2 text-[11px] font-extrabold uppercase tracking-[0.18em] text-slate-700 shadow-sm transition-colors hover:bg-slate-50 flex items-center gap-1.5"
               title="Vollständiges Journal als Markdown herunterladen"
             >
-              📖 Journal (MD)
+              Journal (MD)
             </a>
             <button
               onClick={runOrbScan}
               disabled={orbScannerLoading}
               className="rounded-xl border border-amber-500/20 bg-amber-500/10 px-3.5 py-2 text-[11px] font-extrabold uppercase tracking-[0.18em] text-amber-900 shadow-sm transition-colors hover:bg-amber-500/20 disabled:opacity-50"
             >
-              {orbScannerLoading ? "Scanne ORB..." : "⚡ ORB Scanner (15m/30m)"}
+              {orbScannerLoading ? "Scanne ORB..." : "ORB Scanner (15m/30m)"}
             </button>
             <button
               onClick={runMatrixFetch}
               disabled={matrixLoading}
               className="rounded-xl border border-emerald-500/20 bg-emerald-500/10 px-3.5 py-2 text-[11px] font-extrabold uppercase tracking-[0.18em] text-emerald-900 shadow-sm transition-colors hover:bg-emerald-500/20 disabled:opacity-50"
             >
-              {matrixLoading ? "Berechne..." : "🌐 Korrelations-Matrix"}
+              {matrixLoading ? "Berechne..." : "Korrelations-Matrix"}
             </button>
             <button
               onClick={loadMarketBreadth}
               disabled={breadthLoading}
               className="rounded-xl border border-indigo-500/20 bg-indigo-500/10 px-3.5 py-2 text-[11px] font-extrabold uppercase tracking-[0.18em] text-indigo-900 shadow-sm transition-colors hover:bg-indigo-500/20 disabled:opacity-50"
             >
-              {breadthLoading ? "Lade Internals..." : "📊 Marktbreite & Internals"}
+              {breadthLoading ? "Lade Internals..." : "Marktbreite & Internals"}
             </button>
             <button
               onClick={loadMacroShield}
               disabled={macroLoading}
               className="rounded-xl border border-rose-500/20 bg-rose-500/10 px-3.5 py-2 text-[11px] font-extrabold uppercase tracking-[0.18em] text-rose-900 shadow-sm transition-colors hover:bg-rose-500/20 disabled:opacity-50"
             >
-              {macroLoading ? "Prüfe Makro..." : "🏛️ Makro & FOMC Shield"}
+              {macroLoading ? "Prüfe Makro..." : "Makro & FOMC Shield"}
             </button>
             <button
               onClick={handleTriggerVoice}
@@ -786,21 +786,21 @@ export default function SignalWatchlistPanel({
               className="rounded-xl border border-purple-500/20 bg-purple-500/10 px-3.5 py-2 text-[11px] font-extrabold uppercase tracking-[0.18em] text-purple-900 shadow-sm transition-colors hover:bg-purple-500/20 disabled:opacity-50"
               title="Institutionelles Sprach-Briefing generieren & an Telegram senden"
             >
-              {voiceLoading ? "Generiere Audio..." : "🎙️ Audio Briefing"}
+              {voiceLoading ? "Generiere Audio..." : "Audio Briefing"}
             </button>
             <button
               onClick={runCombinedScan}
               disabled={scannerLoading}
               className="rounded-xl border border-black/8 bg-white px-4 py-2 text-[11px] font-extrabold uppercase tracking-[0.18em] text-slate-700 shadow-sm transition-colors hover:bg-slate-50 disabled:opacity-50"
             >
-              {scannerLoading ? "Scanne Watchlist..." : "🔍 Multi-Asset Scanner (FVG + POC)"}
+              {scannerLoading ? "Scanne Watchlist..." : "Multi-Asset Scanner (FVG + POC)"}
             </button>
             <button
               onClick={() => loadRadar(selectedRadarTicker)}
               disabled={radarLoading}
               className="rounded-xl bg-slate-900 px-4 py-2 text-[11px] font-extrabold uppercase tracking-[0.18em] text-white transition-colors hover:bg-slate-800 disabled:opacity-50"
             >
-              {radarLoading ? "Aktualisiere..." : "🔄 Refresh"}
+              {radarLoading ? "Aktualisiere..." : "Refresh"}
             </button>
           </div>
         </div>
@@ -835,7 +835,7 @@ export default function SignalWatchlistPanel({
           <div className="rounded-2xl border border-black/8 bg-slate-50 p-4 space-y-4 animate-in fade-in">
             <div className="flex items-center justify-between">
               <div className="text-[11px] font-extrabold uppercase tracking-[0.2em] text-slate-700">
-                🔍 Multi-Asset Radar Ergebnis ({scannerData.scanned_count} Titel analysiert)
+                Multi-Asset Radar Ergebnis ({scannerData.scanned_count} Titel analysiert)
               </div>
               <button
                 onClick={() => setShowScannerResults(false)}
@@ -849,7 +849,7 @@ export default function SignalWatchlistPanel({
             {scannerData.confluence_matches?.length ? (
               <div className="rounded-xl border border-amber-500/20 bg-amber-500/10 p-3">
                 <div className="text-xs font-black text-amber-900">
-                  🎯 Doppel-Konfluenz Treffer (FVG + Volume Profile):
+                  Doppel-Konfluenz Treffer (FVG + Volume Profile):
                 </div>
                 <div className="mt-1 space-y-1">
                   {scannerData.confluence_matches.map((c: any, idx: number) => (
@@ -866,7 +866,7 @@ export default function SignalWatchlistPanel({
               {/* Volume Profile Retests */}
               <div className="rounded-xl border border-black/5 bg-white p-3">
                 <div className="text-[10px] font-extrabold uppercase tracking-[0.16em] text-slate-500">
-                  📊 Volume Profile Retests (POC / VAH / VAL)
+                  Volume Profile Retests (POC / VAH / VAL)
                 </div>
                 <div className="mt-2 space-y-1 text-xs">
                   {scannerData.volume_profile_matches?.length ? (
@@ -886,7 +886,7 @@ export default function SignalWatchlistPanel({
               {/* Fair Value Gaps */}
               <div className="rounded-xl border border-black/5 bg-white p-3">
                 <div className="text-[10px] font-extrabold uppercase tracking-[0.16em] text-slate-500">
-                  🕳️ Fair Value Gaps (Smart Money Zonen)
+                  Fair Value Gaps (Smart Money Zonen)
                 </div>
                 <div className="mt-2 space-y-1 text-xs">
                   {scannerData.fvg_matches?.length ? (
@@ -910,7 +910,7 @@ export default function SignalWatchlistPanel({
           <div className="rounded-2xl border border-amber-500/20 bg-amber-50/50 p-4 space-y-4 animate-in fade-in">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <span className="text-lg">⚡</span>
+                <span className="text-lg"></span>
                 <div className="text-[11px] font-extrabold uppercase tracking-[0.2em] text-amber-900">
                   Intraday ORB Scanner ({orbScannerData.or_minutes}m Eröffnungs-Range)
                 </div>
@@ -941,7 +941,7 @@ export default function SignalWatchlistPanel({
             {orbScannerData.breakouts?.length ? (
               <div className="rounded-xl border border-emerald-500/20 bg-white p-3 space-y-2">
                 <div className="text-xs font-black text-emerald-900">
-                  🚀 Aktive Bullische Ausbrüche (Momentum Long):
+                  Aktive Bullische Ausbrüche (Momentum Long):
                 </div>
                 <div className="grid gap-2 md:grid-cols-2">
                   {orbScannerData.breakouts.map((b: any, idx: number) => (
@@ -954,7 +954,7 @@ export default function SignalWatchlistPanel({
                           </span>
                           {b.volume_confirmed && (
                             <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[9px] font-bold text-amber-900">
-                              🔥 RV: {b.relative_volume}x
+                              RV: {b.relative_volume}x
                             </span>
                           )}
                         </div>
@@ -980,7 +980,7 @@ export default function SignalWatchlistPanel({
             {orbScannerData.breakdowns?.length ? (
               <div className="rounded-xl border border-red-500/20 bg-white p-3 space-y-2">
                 <div className="text-xs font-black text-red-900">
-                  ⚡ Aktive Bärische Breakdowns (Short / Risk-Off):
+                  Aktive Bärische Breakdowns (Short / Risk-Off):
                 </div>
                 <div className="grid gap-2 md:grid-cols-2">
                   {orbScannerData.breakdowns.map((b: any, idx: number) => (
@@ -1010,7 +1010,7 @@ export default function SignalWatchlistPanel({
             <div className="flex items-center justify-between">
               <div>
                 <div className="text-[11px] font-extrabold uppercase tracking-[0.2em] text-slate-700">
-                  🌐 Watchlist &amp; Portfolio Korrelations-Matrix (90 Tage Pearson r)
+                  Watchlist &amp; Portfolio Korrelations-Matrix (90 Tage Pearson r)
                 </div>
                 <div className="text-xs text-slate-500">
                   Identifiziert Cluster-Risiken &amp; zeitgleiche Drawdown-Gefahr zwischen deinen offenen Positionen.
@@ -1027,7 +1027,7 @@ export default function SignalWatchlistPanel({
             {matrixData.high_correlation_pairs?.length ? (
               <div className="rounded-xl border border-amber-500/20 bg-amber-500/10 p-3 space-y-1.5">
                 <div className="text-xs font-black text-amber-900">
-                  ⚠️ Stark korrelierende Cluster-Paare (r ≥ 0.70):
+                  Stark korrelierende Cluster-Paare (r ≥ 0.70):
                 </div>
                 <div className="flex flex-wrap gap-2 text-xs">
                   {matrixData.high_correlation_pairs.slice(0, 6).map((p: any, idx: number) => (
@@ -1104,7 +1104,7 @@ export default function SignalWatchlistPanel({
             <div className="flex items-center justify-between">
               <div>
                 <div className="text-[11px] font-extrabold uppercase tracking-[0.2em] text-indigo-900">
-                  📊 Institutionelle Marktbreite &amp; Internals (/breadth)
+                  Institutionelle Marktbreite &amp; Internals (/breadth)
                 </div>
                 <div className="text-xs text-slate-500">
                   Übergeordnete Gesundheit der 18 Watchlist-Titel: Moving Average Durchdringung, A/D Ratio &amp; Composite Score.
@@ -1122,7 +1122,7 @@ export default function SignalWatchlistPanel({
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-indigo-500/20 bg-white p-3.5 shadow-sm">
               <div className="flex items-center gap-3">
                 <span className="text-2xl">
-                  {breadthData.composite_score >= 70 ? "🟢" : breadthData.composite_score <= 40 ? "🔴" : "⚪"}
+                  {breadthData.composite_score >= 70 ? "" : breadthData.composite_score <= 40 ? "" : ""}
                 </span>
                 <div>
                   <div className="text-[10px] font-extrabold uppercase tracking-[0.16em] text-slate-500">
@@ -1142,7 +1142,7 @@ export default function SignalWatchlistPanel({
                 <div className="rounded-xl border border-black/5 bg-slate-50 px-3 py-1.5 text-center">
                   <div className="text-[9px] font-extrabold uppercase tracking-[0.14em] text-slate-500">A/D Ratio</div>
                   <div className="text-xs font-black text-slate-900">
-                    {breadthData.advancing_count} 🟢 / {breadthData.declining_count} 🔴 ({breadthData.ad_ratio?.toFixed(2)})
+                    {breadthData.advancing_count} / {breadthData.declining_count} ({breadthData.ad_ratio?.toFixed(2)})
                   </div>
                 </div>
               </div>
@@ -1224,13 +1224,13 @@ export default function SignalWatchlistPanel({
                           {c.change_pct >= 0 ? `+${c.change_pct}%` : `${c.change_pct}%`}
                         </td>
                         <td className="p-2 text-center font-bold">
-                          {c.above_20_ema ? "🟢" : "🔴"}
+                          {c.above_20_ema ? "" : ""}
                         </td>
                         <td className="p-2 text-center font-bold">
-                          {c.above_50_sma ? "🟢" : "🔴"}
+                          {c.above_50_sma ? "" : ""}
                         </td>
                         <td className="p-2 text-center font-bold">
-                          {c.above_200_sma ? "🟢" : "🔴"}
+                          {c.above_200_sma ? "" : ""}
                         </td>
                         <td className="p-2 text-right text-[11px] text-slate-600">
                           {c.distance_52w_high_pct}%
@@ -1261,7 +1261,7 @@ export default function SignalWatchlistPanel({
             <div className="flex items-center justify-between">
               <div>
                 <div className="flex items-center gap-2">
-                  <span className="text-lg">🏛️</span>
+                  <span className="text-lg"></span>
                   <div className="text-[11px] font-extrabold uppercase tracking-[0.2em] text-rose-900">
                     High-Impact Makro- &amp; Notenbank-Shield (/macro)
                   </div>
@@ -1288,7 +1288,7 @@ export default function SignalWatchlistPanel({
             }`}>
               <div className="flex items-center gap-3">
                 <span className="text-2xl">
-                  {macroData.trading_halted ? "🛑" : macroData.risk_level === "YELLOW_CAUTION" ? "⚠️" : "🟢"}
+                  {macroData.trading_halted ? "" : macroData.risk_level === "YELLOW_CAUTION" ? "" : ""}
                 </span>
                 <div>
                   <div className="text-[10px] font-extrabold uppercase tracking-[0.16em] text-slate-500">
@@ -1346,7 +1346,7 @@ export default function SignalWatchlistPanel({
                           </span>
                           <span className={`text-[10px] font-black ${isImminent ? "text-red-700" : "text-slate-500"}`}>
                             {cat.proximity_minutes < 60
-                              ? `⚡ In ${cat.proximity_minutes}m`
+                              ? `In ${cat.proximity_minutes}m`
                               : cat.proximity_minutes < 1440
                               ? `In ${(cat.proximity_minutes / 60).toFixed(1)}h`
                               : `In ${(cat.proximity_minutes / 1440).toFixed(1)}d`}
@@ -1356,7 +1356,7 @@ export default function SignalWatchlistPanel({
                           {cat.title}
                         </div>
                         <div className="mt-1 text-[11px] text-slate-500">
-                          📅 {cat.date_formatted} um <b>{cat.time_str} CET</b>
+                          {cat.date_formatted} um <b>{cat.time_str} CET</b>
                         </div>
                         <div className="mt-1.5 flex flex-wrap gap-1">
                           {cat.affected_assets?.map((a: string, aIdx: number) => (
@@ -1445,7 +1445,7 @@ export default function SignalWatchlistPanel({
               <div className="rounded-2xl border border-black/8 bg-white p-5 space-y-4">
                 <div className="flex items-center justify-between">
                   <div className="text-[11px] font-extrabold uppercase tracking-[0.2em] text-slate-600">
-                    🔍 360° Institutional Check (/check)
+                    360° Institutional Check (/check)
                   </div>
                   <span className="rounded bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-600">
                     6-Faktor-Matrix
@@ -1475,10 +1475,10 @@ export default function SignalWatchlistPanel({
                     </div>
                     <div className="mt-1 text-xs font-black text-slate-900">
                       {radarData.check?.options_gex?.regime === "positive_gamma"
-                        ? "🟢 Positives Gamma (Dämpfend / Kursstabilisierend)"
+                        ? "Positives Gamma (Dämpfend / Kursstabilisierend)"
                         : radarData.check?.options_gex?.regime === "negative_gamma"
-                        ? "⚡ Negatives Gamma (Hohe Richtungsdynamik)"
-                        : "⚪ Reiner Aktienhandel (keine US-Optionen)"}
+                        ? "Negatives Gamma (Hohe Richtungsdynamik)"
+                        : "Reiner Aktienhandel (keine US-Optionen)"}
                     </div>
                     {radarData.check?.options_gex?.put_wall ? (
                       <div className="mt-1 flex items-center gap-3 text-[11px] text-slate-600">
@@ -1496,8 +1496,8 @@ export default function SignalWatchlistPanel({
                       </div>
                       <div className="mt-1 text-xs font-black text-slate-900">
                         {radarData.check?.relative_strength?.bias === "OUTPERFORMER"
-                          ? `🟢 Outperformer (+${radarData.check?.relative_strength?.mansfield_rs?.toFixed(1)}%)`
-                          : `🔴 Underperformer (${radarData.check?.relative_strength?.mansfield_rs?.toFixed(1)}%)`}
+                          ? `Outperformer (+${radarData.check?.relative_strength?.mansfield_rs?.toFixed(1)}%)`
+                          : `Underperformer (${radarData.check?.relative_strength?.mansfield_rs?.toFixed(1)}%)`}
                       </div>
                     </div>
 
@@ -1507,8 +1507,8 @@ export default function SignalWatchlistPanel({
                       </div>
                       <div className="mt-1 text-xs font-black text-slate-900">
                         {radarData.check?.anchored_vwap?.bias?.includes("BULLISH")
-                          ? "🟢 Bullish (> YTD VWAP)"
-                          : "🔴 Bearish (< YTD VWAP)"}
+                          ? "Bullish (> YTD VWAP)"
+                          : "Bearish (< YTD VWAP)"}
                       </div>
                       {radarData.check?.anchored_vwap?.ytd ? (
                         <div className="mt-0.5 text-[10px] text-slate-500">
@@ -1525,7 +1525,7 @@ export default function SignalWatchlistPanel({
                         5. Whale &amp; Dark Pool Flow
                       </div>
                       <div className="mt-1 text-xs font-black text-slate-900">
-                        🐋 {radarData.check?.whale_flow?.bias || "Neutral"}
+                        {radarData.check?.whale_flow?.bias || "Neutral"}
                       </div>
                     </div>
 
@@ -1535,8 +1535,8 @@ export default function SignalWatchlistPanel({
                       </div>
                       <div className="mt-1 text-xs font-black text-slate-900">
                         {radarData.check?.earnings_shield?.safe
-                          ? "🟢 Safe (Keine Termine &lt;5 Tage)"
-                          : `⚠️ ${radarData.check?.earnings_shield?.warning || "Earnings anstehend!"}`}
+                          ? "Safe (Keine Termine &lt;5 Tage)"
+                          : `${radarData.check?.earnings_shield?.warning || "Earnings anstehend!"}`}
                       </div>
                     </div>
                   </div>
@@ -1555,8 +1555,8 @@ export default function SignalWatchlistPanel({
                     </div>
                     <div className="mt-1 text-xs font-black text-slate-900">
                       {radarData.check?.macro_shield?.safe
-                        ? "🟢 Safe (Keine Katalysatoren <120m)"
-                        : `${radarData.check?.macro_shield?.trading_halted ? "🛑" : "⚠️"} ${radarData.check?.macro_shield?.warning || "Makro-Risiko aktiv!"}`}
+                        ? "Safe (Keine Katalysatoren <120m)"
+                        : `${radarData.check?.macro_shield?.trading_halted ? "" : ""} ${radarData.check?.macro_shield?.warning || "Makro-Risiko aktiv!"}`}
                     </div>
                     {radarData.check?.macro_shield?.next_event ? (
                       <div className="mt-0.5 text-[10px] text-slate-500">
@@ -1571,7 +1571,7 @@ export default function SignalWatchlistPanel({
               <div className="rounded-2xl border border-black/8 bg-white p-5 space-y-4">
                 <div className="flex items-center justify-between">
                   <div className="text-[11px] font-extrabold uppercase tracking-[0.2em] text-slate-600">
-                    🛡️ Multi-Struktur Stops (/stop)
+                    Multi-Struktur Stops (/stop)
                   </div>
                   <span className="rounded bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-600">
                     4 Schutz-Ebenen
@@ -1659,7 +1659,7 @@ export default function SignalWatchlistPanel({
                   <div className="rounded-xl border border-emerald-500/20 bg-emerald-500/5 p-3">
                     <div className="flex items-center justify-between">
                       <div className="text-[10px] font-extrabold uppercase tracking-[0.14em] text-emerald-800">
-                        🛡️ Trailing Stop Breakeven Level
+                        Trailing Stop Breakeven Level
                       </div>
                       <span className="rounded bg-emerald-500/10 px-2 py-0.5 text-[10px] font-black text-emerald-800">
                         0.0% Risiko
@@ -1688,7 +1688,7 @@ export default function SignalWatchlistPanel({
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
                     <span className="text-lg">
-                      {radarData.preflight.status === "CRITICAL" ? "🔴" : radarData.preflight.status === "WARNING" ? "⚠️" : "🟢"}
+                      {radarData.preflight.status === "CRITICAL" ? "" : radarData.preflight.status === "WARNING" ? "" : ""}
                     </span>
                     <div>
                       <div className="text-[10px] font-extrabold uppercase tracking-[0.16em] text-slate-500">
@@ -1710,7 +1710,7 @@ export default function SignalWatchlistPanel({
                         Heat Status
                       </div>
                       <div className="text-xs font-black text-slate-900">
-                        {radarData.preflight.current_heat_pct?.toFixed(2)}% ➔ {radarData.preflight.projected_heat_pct?.toFixed(2)}%
+                        {radarData.preflight.current_heat_pct?.toFixed(2)}% {radarData.preflight.projected_heat_pct?.toFixed(2)}%
                       </div>
                     </div>
                     <div className="rounded-xl border border-black/5 bg-white px-3 py-1.5 text-center">
@@ -1727,7 +1727,7 @@ export default function SignalWatchlistPanel({
                 {radarData.preflight.correlated_positions?.length ? (
                   <div className="rounded-xl border border-black/5 bg-white p-3 space-y-1.5">
                     <div className="text-[10px] font-extrabold uppercase tracking-[0.14em] text-amber-800">
-                      🔗 Stark korrelierende aktive Positionen (Klumpenrisiko):
+                      Stark korrelierende aktive Positionen (Klumpenrisiko):
                     </div>
                     <div className="grid gap-2 sm:grid-cols-2">
                       {radarData.preflight.correlated_positions.map((cp: any, idx: number) => (
@@ -1758,7 +1758,7 @@ export default function SignalWatchlistPanel({
               <div className="rounded-2xl border border-black/8 bg-white p-4 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
-                    <span className="text-xl">⚡</span>
+                    <span className="text-xl"></span>
                     <div>
                       <div className="text-[10px] font-extrabold uppercase tracking-[0.16em] text-slate-500">
                         Intraday Opening Range Breakout (30m Session Range)
@@ -1784,7 +1784,7 @@ export default function SignalWatchlistPanel({
                         Relatives Volumen
                       </div>
                       <div className="text-xs font-black text-slate-900">
-                        {tickerOrbData.relative_volume}x {tickerOrbData.volume_confirmed ? "🔥" : "⚪"}
+                        {tickerOrbData.relative_volume}x {tickerOrbData.volume_confirmed ? "" : ""}
                       </div>
                     </div>
                   </div>
@@ -1817,7 +1817,7 @@ export default function SignalWatchlistPanel({
             <div className="rounded-2xl border border-black/8 bg-white p-5 space-y-4 shadow-sm">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
-                  <span className="text-xl">🧮</span>
+                  <span className="text-xl"></span>
                   <div>
                     <div className="text-[10px] font-extrabold uppercase tracking-[0.16em] text-slate-500">
                       Institutionelle Risikosteuerung &amp; Kelly-Kriterium
@@ -1941,14 +1941,14 @@ export default function SignalWatchlistPanel({
               {sizingData && (
                 <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-black/5">
                   <div className="text-xs text-slate-500">
-                    💡 <i>Berechnet mit Stop @ {sizingData.currency_symbol}{sizingData.stop_price?.toFixed(2)} und Ziel 1 @ {sizingData.currency_symbol}{sizingData.target_1?.toFixed(2)}.</i>
+                    <i>Berechnet mit Stop @ {sizingData.currency_symbol}{sizingData.stop_price?.toFixed(2)} und Ziel 1 @ {sizingData.currency_symbol}{sizingData.target_1?.toFixed(2)}.</i>
                   </div>
                   <button
                     onClick={() => handleOpenPaperTrade(selectedRadarTicker, sizingData.recommended_shares)}
                     disabled={actionLoading}
                     className="rounded-xl bg-emerald-700 px-4 py-2 text-xs font-black uppercase tracking-[0.16em] text-white shadow-sm transition-colors hover:bg-emerald-800 disabled:opacity-50"
                   >
-                    📝 Mit dieser Stückzahl buchen ({sizingData.recommended_shares} Stk.)
+                    Mit dieser Stückzahl buchen ({sizingData.recommended_shares} Stk.)
                   </button>
                 </div>
               )}
@@ -1962,7 +1962,7 @@ export default function SignalWatchlistPanel({
                   disabled={actionLoading}
                   className="rounded-xl bg-emerald-600 px-5 py-2.5 text-xs font-black uppercase tracking-[0.16em] text-white shadow-sm transition-colors hover:bg-emerald-700 disabled:opacity-50"
                 >
-                  📝 In Paper Trader buchen
+                  In Paper Trader buchen
                 </button>
                 <button
                   onClick={() => handleScaleOut(selectedRadarTicker)}
@@ -1970,20 +1970,20 @@ export default function SignalWatchlistPanel({
                   className="rounded-xl border border-amber-500/30 bg-amber-500/15 px-4 py-2.5 text-xs font-black uppercase tracking-[0.16em] text-amber-950 shadow-sm transition-colors hover:bg-amber-500/25 disabled:opacity-50"
                   title="50% Teilverkauf buchen & Stop automatisch risikofrei auf Break-Even ziehen"
                 >
-                  ✂️ 50% Scale-Out (BE Stop)
+                  50% Scale-Out (BE Stop)
                 </button>
                 <button
                   onClick={() => handleSendTelegram(selectedRadarTicker)}
                   disabled={actionLoading}
                   className="rounded-xl bg-[var(--accent)] px-5 py-2.5 text-xs font-black uppercase tracking-[0.16em] text-white shadow-sm transition-colors hover:bg-[var(--accent-strong)] disabled:opacity-50"
                 >
-                  📲 An Telegram senden
+                  An Telegram senden
                 </button>
                 <button
                   onClick={() => onAnalyze(selectedRadarTicker)}
                   className="rounded-xl border border-black/8 bg-white px-5 py-2.5 text-xs font-black uppercase tracking-[0.16em] text-slate-800 transition-colors hover:bg-slate-50"
                 >
-                  🚀 Vollständige Chart-Analyse
+                  Vollständige Chart-Analyse
                 </button>
               </div>
 

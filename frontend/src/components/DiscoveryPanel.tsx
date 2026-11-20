@@ -413,7 +413,7 @@ const DiscoveryPanel: React.FC<DiscoveryPanelProps> = ({ onAnalyze: onAnalyzeRaw
     { id: "screener", label: "Screener", icon: "SC", view: "explorer" as const },
     { id: "etf", label: "ETF Welt", icon: "ETF", view: "explorer" as const },
     { id: "alternative", label: "Alternativ", icon: "ALT", view: "movers" as const },
-    { id: "internals", label: "Internals", icon: "⚖", view: "explorer" as const },
+    { id: "internals", label: "Internals", icon: "IN", view: "explorer" as const },
   ] as const;
   const visibleTabs = tabs.filter((tab) => tab.view === marketView);
 
@@ -658,7 +658,7 @@ const DiscoveryPanel: React.FC<DiscoveryPanelProps> = ({ onAnalyze: onAnalyzeRaw
       {activeTab === "etf" && !isComparing && (
         <div className="relative w-full max-w-2xl lg:mx-0">
           <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none">
-            <span className="text-slate-500">🔍</span>
+            <span className="text-slate-500"></span>
           </div>
           <input
             type="text"
@@ -1238,7 +1238,7 @@ const DiscoveryPanel: React.FC<DiscoveryPanelProps> = ({ onAnalyze: onAnalyzeRaw
 
             <section className="space-y-6">
               <h2 className="flex items-center gap-3 text-2xl font-black italic text-slate-900 dark:text-white">
-                <span className="text-red-500 dark:text-red-400">📉</span> MAJOR DRAWDOWNS
+                <span className="text-red-500 dark:text-red-400"></span> MAJOR DRAWDOWNS
               </h2>
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                 {losers.map((stock) => (
@@ -1275,7 +1275,7 @@ const DiscoveryPanel: React.FC<DiscoveryPanelProps> = ({ onAnalyze: onAnalyzeRaw
             {isComparing ? (
               <section className="space-y-6">
                 <h2 className="flex items-center gap-3 text-2xl font-black italic text-slate-900 dark:text-white">
-                  <span className="text-slate-500 dark:text-slate-400">🏢</span> ETF COMPARISON
+                  <span className="text-slate-500 dark:text-slate-400"></span> ETF COMPARISON
                 </h2>
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
                   {selectedEtfs.map((etf) => (
@@ -1341,7 +1341,7 @@ const DiscoveryPanel: React.FC<DiscoveryPanelProps> = ({ onAnalyze: onAnalyzeRaw
             ) : (
               <section className="space-y-6">
                 <h2 className="flex items-center gap-3 text-2xl font-black italic text-slate-900 dark:text-white">
-                  <span className="text-slate-500 dark:text-slate-400">🏢</span> ETF EXPLORER
+                  <span className="text-slate-500 dark:text-slate-400"></span> ETF EXPLORER
                 </h2>
                 {selectedEtfDetail ? (
                   <div className="surface-panel rounded-[1.8rem] p-5">
@@ -1902,7 +1902,7 @@ const DiscoveryPanel: React.FC<DiscoveryPanelProps> = ({ onAnalyze: onAnalyzeRaw
                       <div className={`mt-1 rounded-full inline-flex px-2 py-0.5 text-[10px] font-bold uppercase tracking-[0.14em] ${
                         internals.yield_spread.inverted ? "bg-red-500/10 text-red-700 dark:text-red-400" : "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400"
                       }`}>
-                        {internals.yield_spread.inverted ? "⚠ Inverted" : "Normal"}
+                        {internals.yield_spread.inverted ? "Inverted" : "Normal"}
                       </div>
                       <div className="mt-2 grid grid-cols-2 gap-2 text-xs text-slate-500 dark:text-neutral-400">
                         <div>13W: {internals.yield_spread.t13w ?? "offen"}%</div>

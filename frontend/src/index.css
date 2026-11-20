@@ -1150,26 +1150,31 @@ h6,
 
 /* Price chart colors follow the app's data-theme, including SVG paint. */
 .price-chart {
-  background: #fcfcfa;
-  --chart-up: #0f766e;
-  --chart-down: #b42318;
-  --chart-axis: #596575;
-  --chart-marker: #52716d;
+  background: var(--bg-panel);
+  --chart-up: #10b981;
+  --chart-down: #e11d48;
+  --chart-axis: #64748b;
+  --chart-marker: #64748b;
   --chart-cursor: #475569;
 }
 [data-theme="dark"] .price-chart {
-  background: #101827;
-  --chart-up: #2dd4bf;
-  --chart-down: #fb7185;
-  --chart-axis: #a8b5c8;
-  --chart-marker: #94a3b8;
-  --chart-cursor: #cbd5e1;
+  background: var(--bg-panel);
+  --chart-up: #22c55e;
+  --chart-down: #f43f5e;
+  --chart-axis: #9ca3af;
+  --chart-marker: #9ca3af;
+  --chart-cursor: #e5e7eb;
 }
 .price-chart .recharts-xAxis-tick-labels text,
 .price-chart .recharts-xAxis text {
   fill: var(--chart-axis) !important;
 }
-[data-theme="dark"] .price-chart .chart-indicator-toggle[aria-pressed="true"] {
+[data-theme="dark"]:not([data-hud="terminal"]) .price-chart .chart-indicator-toggle[aria-pressed="true"] {
+  color: #ffffff !important;
+  background: rgba(255, 255, 255, 0.11) !important;
+  border-color: rgba(255, 255, 255, 0.24) !important;
+}
+[data-hud="terminal"] .price-chart .chart-indicator-toggle[aria-pressed="true"] {
   color: var(--indicator-ink, #5eead4) !important;
   background: #182433 !important;
   border-color: #3a4c62 !important;

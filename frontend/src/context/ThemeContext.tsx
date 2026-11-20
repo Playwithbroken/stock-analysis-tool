@@ -64,10 +64,12 @@ export const ThemeProvider: React.FC<{ children: ReactNode }> = ({
     const onAuthState = (event: Event) => {
       const custom = event as CustomEvent<{ authenticated?: boolean }>;
       if (!custom.detail?.authenticated) return;
+      // Only adopt server profile theme if the user has not explicitly picked a theme locally
+      if (localStorage.getItem("preferred_theme")) return;
       fetch("/api/settings/profile")
         .then((r) => (r.ok ? r.json() : null))
         .then((data) => {
-          if (data?.theme === "dark" || data?.theme === "terminal-hud") {
+          if (data?.theme === "premium-light" || data?.theme === "dark" || data?.theme === "terminal-hud") {
             setThemeState(data.theme);
             localStorage.setItem("preferred_theme", data.theme);
           }

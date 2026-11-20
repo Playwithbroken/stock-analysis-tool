@@ -737,7 +737,7 @@ export default function PriceChart({ ticker, onStatsUpdate }: PriceChartProps) {
       if (d) {
         const changeToLatest = calculateChartChangePct(d.price, latestChartPrice);
         return (
-          <div className="min-w-36 rounded-xl border border-black/10 bg-white/96 p-3 shadow-[0_18px_36px_rgba(17,24,39,0.16)] dark:border-white/15 dark:bg-slate-950/96">
+          <div className="min-w-36 rounded-xl border border-black/10 bg-white/96 p-3 shadow-[0_18px_36px_rgba(17,24,39,0.16)] dark:border-white/15 dark:bg-[#1c1c1e]/96">
             <p className="text-[10px] font-extrabold uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400">
               Datum / Zeit
             </p>
@@ -1019,7 +1019,7 @@ export default function PriceChart({ ticker, onStatsUpdate }: PriceChartProps) {
         </>
       ) : null}
 
-      <div className="mb-3 rounded-[1rem] border border-black/8 bg-white/72 px-3 py-2.5 dark:border-white/10 dark:bg-slate-950/55">
+      <div className="mb-3 rounded-[1rem] border border-black/8 bg-white/72 px-3 py-2.5 dark:border-white/10 dark:bg-white/[0.04]">
         <div className="flex flex-wrap items-center justify-between gap-2" aria-live="polite">
           <div>
             <div className="text-[9px] font-extrabold uppercase tracking-[0.16em] text-slate-500 dark:text-slate-400">
@@ -1048,7 +1048,7 @@ export default function PriceChart({ ticker, onStatsUpdate }: PriceChartProps) {
             type="button"
             onClick={() => inspectFromControls(Math.max(0, displayedIndex - 1))}
             disabled={!chartData.length || displayedIndex <= 0}
-            className="min-h-9 shrink-0 rounded-lg border border-black/8 bg-white px-2.5 text-[10px] font-extrabold text-slate-600 disabled:opacity-35 dark:border-white/10 dark:bg-slate-900 dark:text-slate-200"
+            className="min-h-9 shrink-0 rounded-lg border border-black/8 bg-white px-2.5 text-[10px] font-extrabold text-slate-600 disabled:opacity-35 dark:border-white/10 dark:bg-white/10 dark:text-slate-200"
             aria-label="Einen Kurspunkt früher"
           >
             ← Früher
@@ -1073,7 +1073,7 @@ export default function PriceChart({ ticker, onStatsUpdate }: PriceChartProps) {
             type="button"
             onClick={() => inspectFromControls(Math.min(chartData.length - 1, displayedIndex + 1))}
             disabled={!chartData.length || displayedIndex >= chartData.length - 1}
-            className="min-h-9 shrink-0 rounded-lg border border-black/8 bg-white px-2.5 text-[10px] font-extrabold text-slate-600 disabled:opacity-35 dark:border-white/10 dark:bg-slate-900 dark:text-slate-200"
+            className="min-h-9 shrink-0 rounded-lg border border-black/8 bg-white px-2.5 text-[10px] font-extrabold text-slate-600 disabled:opacity-35 dark:border-white/10 dark:bg-white/10 dark:text-slate-200"
             aria-label="Einen Kurspunkt später"
           >
             Später →
@@ -1287,9 +1287,9 @@ export default function PriceChart({ ticker, onStatsUpdate }: PriceChartProps) {
                   ) : null}
                   {showSMA ? (
                     <>
-                      <Line type="monotone" dataKey="_sma20" stroke="#0f766e" strokeOpacity={0.9} strokeWidth={1.5} dot={false} />
-                      <Line type="monotone" dataKey="_sma50" stroke="#0369a1" strokeOpacity={0.9} strokeWidth={1.4} dot={false} />
-                      <Line type="monotone" dataKey="_sma200" stroke="#7c3aed" strokeOpacity={0.85} strokeWidth={1.3} dot={false} />
+                      <Line type="monotone" dataKey="_sma20" stroke="#f59e0b" strokeOpacity={0.85} strokeWidth={1.4} dot={false} />
+                      <Line type="monotone" dataKey="_sma50" stroke="#a855f7" strokeOpacity={0.85} strokeWidth={1.3} dot={false} />
+                      <Line type="monotone" dataKey="_sma200" stroke="#94a3b8" strokeOpacity={0.75} strokeWidth={1.2} strokeDasharray="4 4" dot={false} />
                     </>
                   ) : null}
                   {showVWAP ? (

@@ -17,6 +17,7 @@ import {
   localizeMarketRegime,
   localizeResolutionConfidence,
   normalizeGermanDisplayText,
+  stripDisplayEmojis,
 } from "./lib/displayText";
 import { getBriefLoadState, guardBriefForDecisions, isBriefDecisionCurrent } from "./lib/briefSafety";
 import { Activity, ArrowDownRight, ArrowUpRight, Bot, Download, LockKeyhole, Moon, Smartphone, Sun } from "lucide-react";
@@ -743,8 +744,8 @@ function AppContent() {
             changed = true;
             const dirLabel = item?.trade_direction ? ` [${item.trade_direction}]` : "";
             try {
-              new Notification(`${item?.title || "Live Markt-Signal"}${dirLabel}`, {
-                body: String(item?.message || ""),
+              new Notification(`${stripDisplayEmojis(item?.title || "Live Markt-Signal")}${dirLabel}`, {
+                body: stripDisplayEmojis(item?.message || ""),
                 tag: id,
               });
             } catch {
@@ -1594,30 +1595,30 @@ function AppContent() {
 
         <div className="layout-shell hidden px-3 pb-2 pt-2 xl:block sm:px-6 xl:px-8 2xl:px-10">
           <div className="app-shell app-shell-header app-shell-header-compact rounded-[1.4rem] px-3 py-2.5 sm:rounded-[1.7rem] sm:px-4">
-            <div className="grid items-center gap-3 lg:grid-cols-[minmax(12rem,1fr)_auto_max-content]">
-              <div className="flex min-w-0 items-center gap-3">
-                <div className="flex h-9 w-9 items-center justify-center rounded-[0.9rem] bg-[#101114] text-white">
+            <div className="grid items-center gap-2 lg:grid-cols-[minmax(9.5rem,auto)_auto_minmax(0,1fr)]">
+              <div className="flex min-w-0 items-center gap-2.5">
+                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[0.8rem] bg-[#101114] text-white">
                   <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16l5-5 4 4 7-8" />
                   </svg>
                 </div>
                 <div className="min-w-0">
-                  <div className="truncate text-[11px] font-extrabold uppercase tracking-[0.24em] text-slate-500 dark:text-slate-400">
+                  <div className="truncate text-[10px] font-extrabold uppercase tracking-[0.2em] text-slate-500 dark:text-slate-400">
                     Broker Freund
                   </div>
-                  <div className="truncate text-base font-semibold text-slate-900 dark:text-white">
+                  <div className="truncate text-sm font-semibold text-slate-900 dark:text-white">
                     Marktintelligenz-Terminal
                   </div>
                 </div>
               </div>
 
-              <div className="hidden justify-self-center items-center gap-1.5 rounded-[1rem] bg-[var(--bg-elevated)] p-1 ring-1 ring-[var(--line-subtle)] lg:flex">
+              <div className="hidden justify-self-center items-center gap-1 rounded-[0.9rem] bg-[var(--bg-elevated)] p-1 ring-1 ring-[var(--line-subtle)] lg:flex">
                 {NAV_ITEMS.map((item) => (
                   <button
                     key={item.id}
                     onClick={() => selectTab(item.id)}
                     aria-current={activeTab === item.id ? "page" : undefined}
-                    className={`rounded-[0.85rem] px-3 py-2 text-xs font-bold transition-all ${
+                    className={`rounded-[0.75rem] px-2.5 py-1.5 text-xs font-bold transition-all ${
                       activeTab === item.id
                         ? "bg-[#101114] text-white shadow-[0_10px_30px_rgba(17,24,39,0.18)] dark:bg-white dark:text-black dark:shadow-[0_10px_30px_rgba(255,255,255,0.12)]"
                         : "text-slate-600 hover:bg-black/[0.04] hover:text-slate-900 dark:text-slate-400 dark:hover:bg-white/10 dark:hover:text-white"
@@ -1628,33 +1629,33 @@ function AppContent() {
                 ))}
               </div>
 
-              <div className="flex min-w-0 flex-wrap items-center justify-end gap-2 md:flex-nowrap">
+              <div className="flex min-w-0 flex-wrap items-center justify-end gap-1.5 md:flex-nowrap">
                 {/* Desktop: Broker Freund Desk Quick Trigger */}
                 <button
                   type="button"
                   onClick={() => setIsChatOpen((prev) => !prev)}
                   aria-label="Broker Freund KI Desk öffnen"
-                  className={`hidden items-center gap-2 rounded-[1rem] border px-3 py-2 text-xs font-semibold tracking-tight transition-all sm:inline-flex ${
+                  className={`hidden items-center gap-1.5 rounded-[0.85rem] border px-2.5 py-1.5 text-xs font-semibold tracking-tight transition-all sm:inline-flex ${
                     isChatOpen
                       ? "border-black/20 bg-[#1d1d1f] text-white shadow-sm dark:bg-white dark:text-slate-900"
                       : "border-[var(--line-subtle)] bg-[var(--bg-elevated)] text-[var(--text-primary)] hover:bg-[var(--bg-panel)]"
                   }`}
                   title="Broker Freund KI Desk öffnen"
                 >
-                  <Bot size={15} className={isChatOpen ? "text-white dark:text-slate-900" : "text-slate-700 dark:text-slate-300"} />
-                  <span>Broker Freund</span>
-                  <span className="rounded-full bg-emerald-500/15 px-1.5 py-0.2 text-[9px] font-semibold text-emerald-700 dark:text-emerald-400">
+                  <Bot size={14} className={isChatOpen ? "text-white dark:text-slate-900" : "text-slate-700 dark:text-slate-300"} />
+                  <span className="hidden 2xl:inline">Broker Freund</span>
+                  <span className="rounded-full bg-emerald-500/15 px-1.5 py-0.5 text-[9px] font-semibold text-emerald-700 dark:text-emerald-400">
                     KI Desk
                   </span>
                 </button>
 
                 {/* Desktop: full USD / EUR toggle */}
-                <div className="hidden rounded-[1.1rem] bg-[var(--bg-elevated)] p-1 ring-1 ring-[var(--line-subtle)] sm:flex">
+                <div className="hidden rounded-[0.9rem] bg-[var(--bg-elevated)] p-0.5 ring-1 ring-[var(--line-subtle)] sm:flex">
                   <button
                     onClick={() => setCurrency("USD")}
                     aria-label="Währung auf USD wechseln"
                     aria-pressed={currency === "USD"}
-                    className={`rounded-[0.9rem] px-3 py-2 text-xs font-extrabold uppercase tracking-[0.18em] transition-all ${
+                    className={`rounded-[0.75rem] px-2.5 py-1.5 text-[11px] font-extrabold uppercase tracking-[0.12em] transition-all ${
                       currency === "USD" ? "bg-[#101114] text-white dark:bg-white dark:text-black" : "text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white"
                     }`}
                   >
@@ -1664,7 +1665,7 @@ function AppContent() {
                     onClick={() => setCurrency("EUR")}
                     aria-label="Währung auf EUR wechseln"
                     aria-pressed={currency === "EUR"}
-                    className={`rounded-[0.9rem] px-3 py-2 text-xs font-extrabold uppercase tracking-[0.18em] transition-all ${
+                    className={`rounded-[0.75rem] px-2.5 py-1.5 text-[11px] font-extrabold uppercase tracking-[0.12em] transition-all ${
                       currency === "EUR" ? "bg-[#101114] text-white dark:bg-white dark:text-black" : "text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white"
                     }`}
                   >
@@ -1739,8 +1740,8 @@ function AppContent() {
                 >
                   {installPrompt.installed ? "Installiert" : "Installieren"}
                 </button>
-                {/* Username - visible on all screen sizes */}
-                <div className="max-w-[6.5rem] truncate rounded-[0.85rem] border border-[var(--line-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-[0.12em] text-[var(--text-secondary)]">
+                {/* Username - shown on wide screens to prevent header overflow around 1280px */}
+                <div className="hidden max-w-[6.5rem] truncate rounded-[0.85rem] border border-[var(--line-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-[0.12em] text-[var(--text-secondary)] 2xl:block">
                   {auth.profile?.display_name || "Private"}
                 </div>
                 <button
@@ -1819,19 +1820,19 @@ function AppContent() {
                       >
                         {isShort ? "LIVE SHORT-SIGNAL" : isLong ? "LIVE LONG-SIGNAL" : "LIVE PUSH-SIGNAL"}
                       </span>
-                      <span className="text-xs font-extrabold">{topAlert.title}</span>
+                      <span className="text-xs font-extrabold">{stripDisplayEmojis(topAlert.title)}</span>
                       {typeof topAlert.reaction_pct === "number" && Math.abs(topAlert.reaction_pct) >= 0.2 ? (
                         <span className={`text-xs font-black ${topAlert.reaction_pct >= 0 ? "text-emerald-600 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400"}`}>
                           ({topAlert.reaction_pct >= 0 ? "+" : ""}{topAlert.reaction_pct.toFixed(2)}% Live)
                         </span>
                       ) : null}
                     </div>
-                    <p className="mt-1 line-clamp-2 text-xs text-slate-700 dark:text-slate-200">{topAlert.message}</p>
+                    <p className="mt-1 line-clamp-2 text-xs text-slate-700 dark:text-slate-200">{stripDisplayEmojis(topAlert.message)}</p>
                     {topAlert.entry_trigger ? (
                       <div className="mt-1 flex flex-wrap items-center gap-3 text-[11px] font-bold">
-                        <span>Trigger: {topAlert.entry_trigger}</span>
-                        {typeof topAlert.stop_loss === "number" ? <span>Stop: ${topAlert.stop_loss.toFixed(2)}</span> : null}
-                        {typeof topAlert.target_1 === "number" ? <span>Ziel 1: ${topAlert.target_1.toFixed(2)}</span> : null}
+                        <span>Trigger: {stripDisplayEmojis(topAlert.entry_trigger)}</span>
+                        {typeof topAlert.stop_loss === "number" ? <span>Stop: {formatPrice(topAlert.stop_loss)}</span> : null}
+                        {typeof topAlert.target_1 === "number" ? <span>Ziel 1: {formatPrice(topAlert.target_1)}</span> : null}
                       </div>
                     ) : null}
                   </div>

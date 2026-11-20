@@ -329,6 +329,20 @@ export function localizeSector(value: unknown) {
   return SECTOR_LABELS[text.toLowerCase()] || normalizeGermanDisplayText(text);
 }
 
+export function stripDisplayEmojis(value: unknown): string {
+  const text = String(value ?? "");
+  if (!text) return "";
+  return text
+    .replace(/([0-9#*])\uFE0F?\u20E3/g, "$1.")
+    .replace(
+      /[\u{1F1E0}-\u{1F1FF}\u{1F300}-\u{1FAFF}\u2600-\u26FF\u2700-\u2712\u2717-\u27BF\u23F0-\u23FF]\uFE0F?[ \t]*/gu,
+      "",
+    )
+    .replace(/\uFE0F/g, "")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+}
+
 export function localizeLearningMessage(value: unknown) {
   const text = String(value ?? "").trim();
   if (!text) return "";

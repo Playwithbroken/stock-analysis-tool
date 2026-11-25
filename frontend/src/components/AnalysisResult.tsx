@@ -1037,6 +1037,8 @@ export default function AnalysisResult({
                 change1w={price_data?.change_1w}
                 rsi={data.technical_indicators?.rsi ?? data.analysis?.technical?.rsi ?? null}
                 volatilityAnnual={data.volatility?.volatility_annual}
+                portfolios={portfolios}
+                onAddToPortfolio={onAddHolding}
               />
             </>
           )}

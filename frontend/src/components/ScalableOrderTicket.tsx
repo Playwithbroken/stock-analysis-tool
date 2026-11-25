@@ -5,8 +5,9 @@ import {
   CheckCircle2,
   Clock,
   Copy,
+  ExternalLink,
   Lock,
-  ShieldAlert,
+  Plus,
   ShieldCheck,
   XCircle,
 } from "lucide-react";
@@ -21,6 +22,11 @@ interface ScalableOrderTicketProps {
   change1w?: number | null;
   rsi?: number | null;
   volatilityAnnual?: number | null;
+  portfolios?: Array<{ id: string; name: string }>;
+  onAddToPortfolio?: (
+    portfolioId: string,
+    holding: { ticker: string; shares: number; buyPrice?: number; purchaseDate?: string },
+  ) => Promise<void> | void;
 }
 
 type Venue = "eix" | "gettex_xetra";
@@ -143,6 +149,8 @@ export default function ScalableOrderTicket({
   change1w,
   rsi,
   volatilityAnnual,
+  portfolios = [],
+  onAddToPortfolio,
 }: ScalableOrderTicketProps) {
   const { currency, convert } = useCurrency();
   const [capitalEur, setCapitalEur] = useState<number>(10000);
@@ -151,6 +159,8 @@ export default function ScalableOrderTicket({
   const [rrRatio, setRrRatio] = useState<number>(2.0);
   const [venue, setVenue] = useState<Venue>("eix");
   const [copied, setCopied] = useState(false);
+  const [addedToPortfolio, setAddedToPortfolio] = useState(false);
+  const [addingPortfolio, setAddingPortfolio] = useState(false);
   const [dailyGuard, setDailyGuard] = useState<DailyGuardState>(() => loadDailyGuard());
 
   const saveGuard = (next: DailyGuardState) => {
@@ -287,6 +297,33 @@ export default function ScalableOrderTicket({
     }).catch(() => {});
   };
 
+  const openInScalable = () => {
+    copyTicket();
+    const query = encodeURIComponent(companyName || ticker);
+    window.open(`https://de.scalable.capital/broker/search?q=${query}`, "_blank", "noopener,noreferrer");
+  };
+
+  const handleAddToPortfolio = async () => {
+    if (!onAddToPortfolio || !portfolios.length || addingPortfolio || addedToPortfolio) return;
+    setAddingPortfolio(true);
+    try {
+      const targetPortfolio =
+        portfolios.find((p) => p.id === "scalable-capital-read-only") || portfolios[0];
+      const today = new Date().toISOString().slice(0, 10);
+      await onAddToPortfolio(targetPortfolio.id, {
+        ticker: ticker.toUpperCase(),
+        shares: calc.shares,
+        buyPrice: currentPriceUsd ? Number(Number(currentPriceUsd).toFixed(4)) : undefined,
+        purchaseDate: today,
+      });
+      setAddedToPortfolio(true);
+    } catch {
+      // ignore
+    } finally {
+      setAddingPortfolio(false);
+    }
+  };
+
   return (
     <section className="surface-panel min-w-0 overflow-hidden rounded-[1.8rem] border border-black/8 p-5 dark:border-white/10 sm:p-6">
       {/* Header + Handelszeiten-Ampel */}
@@ -337,11 +374,34 @@ export default function ScalableOrderTicket({
           <button
             type="button"
             onClick={copyTicket}
-            className="inline-flex h-8 items-center gap-1.5 rounded-xl bg-slate-900 px-3 text-xs font-bold text-white hover:bg-black dark:bg-white/15 dark:hover:bg-white/25"
+            className="inline-flex h-8 items-center gap-1.5 rounded-xl border border-black/10 bg-white/80 px-3 text-xs font-bold text-slate-700 hover:bg-white dark:border-white/15 dark:bg-white/10 dark:text-slate-200 dark:hover:bg-white/15"
           >
             {copied ? <Check size={13} /> : <Copy size={13} />}
             {copied ? "Kopiert!" : "Ticket kopieren"}
           </button>
+          <button
+            type="button"
+            onClick={openInScalable}
+            className="inline-flex h-8 items-center gap-1.5 rounded-xl bg-slate-900 px-3 text-xs font-bold text-white hover:bg-black dark:bg-emerald-500/20 dark:text-emerald-300 dark:ring-1 dark:ring-emerald-500/40 dark:hover:bg-emerald-500/30"
+          >
+            <ExternalLink size={13} />
+            In Scalable öffnen
+          </button>
+          {onAddToPortfolio && portfolios.length > 0 ? (
+            <button
+              type="button"
+              disabled={addingPortfolio || addedToPortfolio}
+              onClick={() => void handleAddToPortfolio()}
+              className={`inline-flex h-8 items-center gap-1.5 rounded-xl border px-3 text-xs font-bold transition-colors ${
+                addedToPortfolio
+                  ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-800 dark:text-emerald-300"
+                  : "border-black/10 bg-white/80 text-slate-700 hover:bg-white dark:border-white/15 dark:bg-white/10 dark:text-slate-200 dark:hover:bg-white/15"
+              }`}
+            >
+              {addedToPortfolio ? <Check size={13} /> : <Plus size={13} />}
+              {addedToPortfolio ? "Im Portfolio" : addingPortfolio ? "Speichert..." : "Ins Portfolio"}
+            </button>
+          ) : null}
         </div>
       </div>
 

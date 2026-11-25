@@ -3,6 +3,8 @@ import PortfolioPerformance from "./PortfolioPerformance";
 import PortfolioHeatmap from "./PortfolioHeatmap";
 import AssetSuggestions from "./AssetSuggestions";
 import AddHoldingModal from "./AddHoldingModal";
+import PortfolioSellModal, { SellableHolding } from "./PortfolioSellModal";
+import PortfolioRiskCheckCard from "./PortfolioRiskCheckCard";
 import ScalableImportModal from "./ScalableImportModal";
 import ProviderStatePanel, { useSlowProviderState } from "./ProviderStatePanel";
 import { Plus, Download, LayoutGrid, RefreshCw, Trash2, Check, X, ShieldAlert, ShieldCheck, Sparkles, Scale, Coins, CalendarDays, Award, PieChart, Scissors, Layers, Compass, Target, AlertOctagon, Leaf, Droplets, Landmark, BarChart3, Flame, FileText } from "lucide-react";
@@ -257,6 +259,7 @@ export default function PortfolioView({
   const [selectedPortfolio, setSelectedPortfolio] = useState<string | null>(null);
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [showAddHoldingModal, setShowAddHoldingModal] = useState(false);
+  const [sellModalHolding, setSellModalHolding] = useState<SellableHolding | null>(null);
   const [editingHoldingTicker, setEditingHoldingTicker] = useState<string | null>(null);
   const [editHoldingShares, setEditHoldingShares] = useState("");
   const [editHoldingBuyPrice, setEditHoldingBuyPrice] = useState("");
@@ -1756,6 +1759,13 @@ export default function PortfolioView({
                 </div>
               </div>
             )}
+
+            {analysis?.holdings?.length ? (
+              <PortfolioRiskCheckCard
+                holdings={analysis.holdings}
+                sectorAllocation={analysis.summary?.sector_allocation}
+              />
+            ) : null}
           </section>
 
           <Suspense fallback={<PortfolioModuleFallback />}>
@@ -2099,6 +2109,21 @@ export default function PortfolioView({
                               {isEditing ? "Bearbeitung" : "Bearbeiten"}
                             </button>
                             <button
+                              type="button"
+                              onClick={() =>
+                                setSellModalHolding({
+                                  ticker: holding.ticker,
+                                  name: holding.name,
+                                  shares: Number(holding.shares) || 0,
+                                  buyPrice: holding.buy_price,
+                                  currentPrice: holding.current_price,
+                                })
+                              }
+                              className="rounded-xl border border-amber-500/25 bg-amber-500/10 px-3 py-2 text-[11px] font-extrabold uppercase tracking-[0.14em] text-amber-800 transition-colors hover:bg-amber-500/20 dark:text-amber-300"
+                            >
+                              Verkaufen
+                            </button>
+                            <button
                               onClick={() => onRemoveHolding(currentPortfolio.id, holding.ticker)}
                               className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-[11px] font-extrabold uppercase tracking-[0.14em] text-red-700 transition-colors hover:bg-red-100 dark:border-red-500/20 dark:bg-red-500/10 dark:text-red-400 dark:hover:bg-red-500/20"
                             >
@@ -2277,6 +2302,21 @@ export default function PortfolioView({
                                   }`}
                                 >
                                   {isEditing ? "Bearbeitung" : "Bearbeiten"}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setSellModalHolding({
+                                      ticker: holding.ticker,
+                                      name: holding.name,
+                                      shares: Number(holding.shares) || 0,
+                                      buyPrice: holding.buy_price,
+                                      currentPrice: holding.current_price,
+                                    })
+                                  }
+                                  className="rounded-xl border border-amber-500/25 bg-amber-500/10 px-3 py-2 text-[11px] font-extrabold uppercase tracking-[0.14em] text-amber-800 transition-colors hover:bg-amber-500/20 dark:text-amber-300"
+                                >
+                                  Verkaufen
                                 </button>
                                 <button
                                   onClick={() => onRemoveHolding(currentPortfolio.id, holding.ticker)}
@@ -2541,6 +2581,21 @@ export default function PortfolioView({
         portfolios={portfolios}
         initialTicker={newHolding.ticker}
         initialPrice={parseFloat(newHolding.buyPrice) || undefined}
+      />
+
+      <PortfolioSellModal
+        isOpen={Boolean(sellModalHolding)}
+        holding={sellModalHolding}
+        onClose={() => setSellModalHolding(null)}
+        onExecuteSale={(ticker, remainingShares, summary) => {
+          if (!currentPortfolio) return;
+          if (remainingShares <= 0) {
+            onRemoveHolding(currentPortfolio.id, ticker);
+          } else {
+            onUpdateHolding(currentPortfolio.id, ticker, { shares: remainingShares });
+          }
+          setHoldingEditNotice({ type: "success", message: summary });
+        }}
       />
 
       <ScalableImportModal

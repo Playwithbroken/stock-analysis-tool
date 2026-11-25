@@ -52,6 +52,27 @@ export function TopLongShortRadar({
   const [pushFeedback, setPushFeedback] = useState<string | null>(null);
   const [armedTickers, setArmedTickers] = useState<Record<string, boolean>>({});
   const [armingTicker, setArmingTicker] = useState<string | null>(null);
+  const [paperOpenedTickers, setPaperOpenedTickers] = useState<Record<string, boolean>>({});
+  const [paperBusyTicker, setPaperBusyTicker] = useState<string | null>(null);
+  const [autoPushEnabled, setAutoPushEnabled] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem("brokerfreund:autoPushTopSetups") === "1";
+    } catch {
+      return false;
+    }
+  });
+
+  const toggleAutoPush = () => {
+    setAutoPushEnabled((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem("brokerfreund:autoPushTopSetups", next ? "1" : "0");
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  };
 
   const loadRadar = useCallback(async () => {
     setLoading(true);
@@ -71,6 +92,27 @@ export function TopLongShortRadar({
   useEffect(() => {
     void loadRadar();
   }, [loadRadar]);
+
+  // Auto-Push interval (every 15 minutes) when enabled
+  useEffect(() => {
+    if (!autoPushEnabled) return;
+    const timer = window.setInterval(() => {
+      void fetch("/api/alerts/push-top-setups", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ mode: "top_setups" }),
+      })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((json) => {
+          if (json?.ok) {
+            onPushTriggered?.();
+            void loadRadar();
+          }
+        })
+        .catch(() => {});
+    }, 15 * 60 * 1000);
+    return () => window.clearInterval(timer);
+  }, [autoPushEnabled, loadRadar, onPushTriggered]);
 
   const triggerPush = async (mode: "test" | "top_setups" | "single", ticker?: string, direction?: "LONG" | "SHORT") => {
     const busyKey = mode === "single" ? `single:${ticker}` : mode;
@@ -125,10 +167,11 @@ export function TopLongShortRadar({
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
-              ticker: setup.ticker,
+              symbol: setup.ticker,
               target_price: Number(setup.target_1),
               direction: setup.direction === "LONG" ? "above" : "below",
-              note: `Top-Radar ${setup.direction} Zielkurs (${setup.setup_type})`,
+              enabled: true,
+              cooldown_minutes: 5,
             }),
           }),
         );
@@ -139,10 +182,11 @@ export function TopLongShortRadar({
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
-              ticker: setup.ticker,
+              symbol: setup.ticker,
               target_price: Number(setup.stop_loss),
               direction: setup.direction === "LONG" ? "below" : "above",
-              note: `Top-Radar ${setup.direction} Stop-Loss (${setup.setup_type})`,
+              enabled: true,
+              cooldown_minutes: 5,
             }),
           }),
         );
@@ -153,6 +197,40 @@ export function TopLongShortRadar({
       // ignore
     } finally {
       setArmingTicker(null);
+    }
+  };
+
+  const openPaperTrade = async (setup: RadarSetup) => {
+    const entry = Number(setup.entry_price || setup.spot_price || 0);
+    if (!entry) return;
+    setPaperBusyTicker(setup.ticker);
+    try {
+      const qty = Math.max(1, Math.round(1000 / entry));
+      const res = await fetch("/api/trading/paper-trades", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ticker: setup.ticker,
+          asset_class: "equity",
+          direction: setup.direction === "SHORT" ? "short" : "long",
+          setup_type: setup.setup_type || "top_radar",
+          thesis: setup.reason,
+          entry_price: Number(entry.toFixed(2)),
+          stop_price: setup.stop_loss ? Number(setup.stop_loss) : undefined,
+          target_price: setup.target_1 ? Number(setup.target_1) : undefined,
+          quantity: qty,
+          confidence_score: setup.score,
+          leverage: 1,
+        }),
+      });
+      if (res.ok) {
+        setPaperOpenedTickers((prev) => ({ ...prev, [setup.ticker]: true }));
+        setPushFeedback(`Paper-Trade eröffnet: ${setup.ticker} ${setup.direction} (${qty} Stk. @ ${formatPrice(entry, undefined, "USD")}).`);
+      }
+    } catch {
+      // ignore
+    } finally {
+      setPaperBusyTicker(null);
     }
   };
 
@@ -282,6 +360,19 @@ export function TopLongShortRadar({
           </button>
           <button
             type="button"
+            disabled={paperBusyTicker === setup.ticker || Boolean(paperOpenedTickers[setup.ticker]) || !(setup.entry_price || setup.spot_price)}
+            onClick={() => void openPaperTrade(setup)}
+            className={`inline-flex h-7 items-center gap-1 rounded-lg border px-2.5 text-[11px] font-bold transition-colors ${
+              paperOpenedTickers[setup.ticker]
+                ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                : "border-sky-500/30 bg-sky-500/10 text-sky-800 hover:bg-sky-500/20 dark:text-sky-300"
+            }`}
+          >
+            {paperOpenedTickers[setup.ticker] ? <Check size={12} /> : null}
+            {paperOpenedTickers[setup.ticker] ? "Paper-Trade aktiv" : paperBusyTicker === setup.ticker ? "Eröffnet..." : "Als Paper-Trade"}
+          </button>
+          <button
+            type="button"
             disabled={Boolean(pushBusy)}
             onClick={() => void triggerPush("single", setup.ticker, setup.direction)}
             className="inline-flex h-7 items-center gap-1 rounded-lg border border-black/10 bg-white/80 px-2.5 text-[11px] font-bold text-slate-700 transition-colors hover:bg-white disabled:opacity-50 dark:border-white/15 dark:bg-white/5 dark:text-slate-200 dark:hover:bg-white/10"
@@ -342,6 +433,18 @@ export function TopLongShortRadar({
               Browser-Push erlauben
             </button>
           ) : null}
+          <button
+            type="button"
+            onClick={toggleAutoPush}
+            className={`inline-flex h-8 items-center gap-1.5 rounded-xl border px-3 text-xs font-bold transition-colors ${
+              autoPushEnabled
+                ? "border-emerald-500/35 bg-emerald-500/15 text-emerald-800 dark:text-emerald-300"
+                : "border-black/10 bg-white/80 text-slate-700 hover:bg-white dark:border-white/15 dark:bg-white/10 dark:text-slate-200 dark:hover:bg-white/15"
+            }`}
+          >
+            <BellRing size={13} />
+            Auto-Push 15m: {autoPushEnabled ? "AN" : "AUS"}
+          </button>
           <button
             type="button"
             disabled={Boolean(pushBusy)}

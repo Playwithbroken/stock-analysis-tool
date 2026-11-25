@@ -259,6 +259,8 @@ export default function PriceChart({ ticker, onStatsUpdate }: PriceChartProps) {
   const [activeDraftPoints, setActiveDraftPoints] = useState<DrawnPoint[]>([]);
   const [setupAlertsArmed, setSetupAlertsArmed] = useState<boolean>(false);
   const [armingAlerts, setArmingAlerts] = useState<boolean>(false);
+  const [openingPaperTrade, setOpeningPaperTrade] = useState<boolean>(false);
+  const [paperTradeOpened, setPaperTradeOpened] = useState<boolean>(false);
   const [inspectedIndex, setInspectedIndex] = useState<number | null>(null);
   const [tooltipSuppressed, setTooltipSuppressed] = useState(false);
   const [touchSelection, setTouchSelection] = useState(() =>
@@ -829,6 +831,41 @@ export default function PriceChart({ ticker, onStatsUpdate }: PriceChartProps) {
     }
   }, [armingAlerts, setupAlertsArmed, setupLevels, projectionSummary, tickerSymbol]);
 
+  const openChartPaperTrade = useCallback(async () => {
+    if (openingPaperTrade || paperTradeOpened) return;
+    const lastBarPrice = chartData.length ? Number(chartData[chartData.length - 1]?.price || 0) : 0;
+    const entryPrice = setupLevels?.entry ?? lastBarPrice;
+    const tpPrice = setupLevels?.target ?? projectionSummary?.bullTarget;
+    const slPrice = setupLevels?.stop ?? projectionSummary?.bearTarget;
+    if (!entryPrice || !tickerSymbol) return;
+    setOpeningPaperTrade(true);
+    try {
+      const isLong = setupLevels ? setupLevels.isLong : true;
+      const qty = Math.max(1, Math.round(1000 / entryPrice));
+      const res = await fetch("/api/trading/paper-trades", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ticker: tickerSymbol,
+          asset_class: "equity",
+          direction: isLong ? "long" : "short",
+          setup_type: "chart_crv_setup",
+          thesis: `1-Klick Chart-Setup (${isLong ? "LONG" : "SHORT"} CRV ${setupRR}:1)`,
+          entry_price: Number(entryPrice.toFixed(2)),
+          stop_price: slPrice ? Number(slPrice.toFixed(2)) : undefined,
+          target_price: tpPrice ? Number(tpPrice.toFixed(2)) : undefined,
+          quantity: qty,
+          leverage: 1,
+        }),
+      });
+      if (res.ok) setPaperTradeOpened(true);
+    } catch {
+      // ignore
+    } finally {
+      setOpeningPaperTrade(false);
+    }
+  }, [openingPaperTrade, paperTradeOpened, setupLevels, chartData, projectionSummary, tickerSymbol, setupRR]);
+
   const generateAutoSketch = useCallback(() => {
     if (!chartData.length || !projectionSummary) return;
     const len = chartData.length;
@@ -1357,19 +1394,34 @@ export default function PriceChart({ ticker, onStatsUpdate }: PriceChartProps) {
               <span>Auto-Skizze</span>
             </button>
             {(setupLevels || projectionSummary) ? (
-              <button
-                type="button"
-                disabled={armingAlerts || setupAlertsArmed}
-                onClick={() => void armChartSetupAlerts()}
-                className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] font-bold transition-colors ${
-                  setupAlertsArmed
-                    ? "border-emerald-500/35 bg-emerald-500/15 text-emerald-800 dark:text-emerald-300"
-                    : "border-slate-200/90 bg-slate-100 text-slate-700 hover:bg-slate-200/80 dark:border-white/12 dark:bg-white/[0.07] dark:text-slate-200 dark:hover:bg-white/[0.14]"
-                }`}
-              >
-                <Target size={12} className={setupAlertsArmed ? "text-emerald-600 dark:text-emerald-400" : "text-amber-500"} />
-                <span>{setupAlertsArmed ? "TP & SL Alarme aktiv" : armingAlerts ? "Speichert..." : "TP & SL als Alarm"}</span>
-              </button>
+              <>
+                <button
+                  type="button"
+                  disabled={armingAlerts || setupAlertsArmed}
+                  onClick={() => void armChartSetupAlerts()}
+                  className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] font-bold transition-colors ${
+                    setupAlertsArmed
+                      ? "border-emerald-500/35 bg-emerald-500/15 text-emerald-800 dark:text-emerald-300"
+                      : "border-slate-200/90 bg-slate-100 text-slate-700 hover:bg-slate-200/80 dark:border-white/12 dark:bg-white/[0.07] dark:text-slate-200 dark:hover:bg-white/[0.14]"
+                  }`}
+                >
+                  <Target size={12} className={setupAlertsArmed ? "text-emerald-600 dark:text-emerald-400" : "text-amber-500"} />
+                  <span>{setupAlertsArmed ? "TP & SL Alarme aktiv" : armingAlerts ? "Speichert..." : "TP & SL als Alarm"}</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={openingPaperTrade || paperTradeOpened}
+                  onClick={() => void openChartPaperTrade()}
+                  className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] font-bold transition-colors ${
+                    paperTradeOpened
+                      ? "border-emerald-500/35 bg-emerald-500/15 text-emerald-800 dark:text-emerald-300"
+                      : "border-slate-200/90 bg-slate-100 text-slate-700 hover:bg-slate-200/80 dark:border-white/12 dark:bg-white/[0.07] dark:text-slate-200 dark:hover:bg-white/[0.14]"
+                  }`}
+                >
+                  <Zap size={12} className={paperTradeOpened ? "text-emerald-600 dark:text-emerald-400" : "text-sky-500"} />
+                  <span>{paperTradeOpened ? "Paper-Trade aktiv" : openingPaperTrade ? "Eröffnet..." : "Als Paper-Trade"}</span>
+                </button>
+              </>
             ) : null}
             {(drawnShapes.length > 0 || activeDraftPoints.length > 0) ? (
               <button

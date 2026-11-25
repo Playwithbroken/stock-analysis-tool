@@ -6,6 +6,7 @@ import ErrorBoundary from "./components/ErrorBoundary";
 import AdminHealthPanel from "./components/AdminHealthPanel";
 import ProviderStatePanel, { useSlowProviderState } from "./components/ProviderStatePanel";
 import { TopLongShortRadar } from "./components/TopLongShortRadar";
+import AlarmCenterModal from "./components/AlarmCenterModal";
 import { usePortfolios } from "./hooks/usePortfolios";
 import type { Holding, Portfolio } from "./hooks/usePortfolios";
 import { CurrencyProvider, useCurrency } from "./context/CurrencyContext";
@@ -21,7 +22,7 @@ import {
   stripDisplayEmojis,
 } from "./lib/displayText";
 import { getBriefLoadState, guardBriefForDecisions, isBriefDecisionCurrent } from "./lib/briefSafety";
-import { Activity, ArrowDownRight, ArrowUpRight, Bot, Download, LockKeyhole, Moon, Smartphone, Sun } from "lucide-react";
+import { Activity, ArrowDownRight, ArrowUpRight, Bell, Bot, Download, LockKeyhole, Moon, Search, Smartphone, Sun } from "lucide-react";
 import useInstallPrompt from "./hooks/useInstallPrompt";
 import useAccessibleDialog from "./hooks/useAccessibleDialog";
 
@@ -564,6 +565,9 @@ function AppContent() {
   } | null>(null);
   const [isChatOpen, setIsChatOpen] = useState(false);
   const [isHealthOpen, setIsHealthOpen] = useState(false);
+  const [isAlarmCenterOpen, setIsAlarmCenterOpen] = useState(false);
+  const [isQuickSearchOpen, setIsQuickSearchOpen] = useState(false);
+  const [quickSearchQuery, setQuickSearchQuery] = useState("");
   const [showInstallHelp, setShowInstallHelp] = useState(false);
   const [hideOnboardingNudge, setHideOnboardingNudge] = useState(false);
   const [auth, setAuth] = useState<AuthState>({
@@ -585,6 +589,29 @@ function AppContent() {
   const [tradingEdge, setTradingEdge] = useState<any>(null);
   const [tradingEdgeLoading, setTradingEdgeLoading] = useState(false);
   const [dashboardFocus, setDashboardFocus] = useState<"all" | "brief" | "map">("all");
+
+  // TradingView-style global keyboard shortcuts (Ctrl+K Quick Search, Alt+B KI Desk, Esc Close)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setIsQuickSearchOpen((prev) => !prev);
+        return;
+      }
+      if (e.altKey && e.key.toLowerCase() === "b") {
+        e.preventDefault();
+        setIsChatOpen((prev) => !prev);
+        return;
+      }
+      if (e.key === "Escape") {
+        if (isQuickSearchOpen) setIsQuickSearchOpen(false);
+        else if (isAlarmCenterOpen) setIsAlarmCenterOpen(false);
+        else if (isChatOpen) setIsChatOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isQuickSearchOpen, isAlarmCenterOpen, isChatOpen]);
   const [selectedGeoRegion, setSelectedGeoRegion] = useState("Europe");
   const [watchlist, setWatchlist] = useState<WatchlistSnapshot | null>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
@@ -1681,6 +1708,32 @@ function AppContent() {
               </div>
 
               <div className="flex min-w-0 flex-wrap items-center justify-end gap-1.5 md:flex-nowrap">
+                {/* Desktop: Strg+K Quick Search Trigger */}
+                <button
+                  type="button"
+                  onClick={() => setIsQuickSearchOpen(true)}
+                  aria-label="Schnellsuche öffnen (Strg+K)"
+                  title="Schnellsuche (Strg+K)"
+                  className="hidden items-center gap-1.5 rounded-[0.85rem] border border-[var(--line-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1.5 text-xs font-semibold text-[var(--text-primary)] transition-all hover:bg-[var(--bg-panel)] xl:inline-flex"
+                >
+                  <Search size={13} className="text-slate-500 dark:text-slate-400" />
+                  <kbd className="rounded bg-black/[0.06] px-1.5 py-0.5 font-mono text-[9px] font-bold text-slate-600 dark:bg-white/10 dark:text-slate-300">
+                    Strg+K
+                  </kbd>
+                </button>
+
+                {/* Desktop: Global Alarm-Center Trigger */}
+                <button
+                  type="button"
+                  onClick={() => setIsAlarmCenterOpen(true)}
+                  aria-label="Alarm-Center öffnen"
+                  title="Alle Kurs-, TP- & SL-Alarme verwalten"
+                  className="hidden items-center gap-1.5 rounded-[0.85rem] border border-[var(--line-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1.5 text-xs font-semibold text-[var(--text-primary)] transition-all hover:bg-[var(--bg-panel)] sm:inline-flex"
+                >
+                  <Bell size={13} className="text-amber-600 dark:text-amber-400" />
+                  <span className="hidden 2xl:inline">Alarme</span>
+                </button>
+
                 {/* Desktop: Broker Freund Desk Quick Trigger */}
                 <button
                   type="button"
@@ -2530,6 +2583,108 @@ function AppContent() {
           }}
         />
       </Suspense>
+      <AlarmCenterModal
+        isOpen={isAlarmCenterOpen}
+        onClose={() => setIsAlarmCenterOpen(false)}
+        onSelectTicker={(ticker) => {
+          setActiveTab("analyze");
+          void handleSearch(ticker);
+        }}
+        quotes={headerQuotes}
+      />
+
+      {isQuickSearchOpen && (
+        <div
+          className="fixed inset-0 z-[90] flex items-start justify-center bg-black/50 px-4 pt-[12vh] backdrop-blur-md dark:bg-black/75"
+          role="presentation"
+          onClick={() => setIsQuickSearchOpen(false)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Schnellsuche"
+            onClick={(e) => e.stopPropagation()}
+            className="surface-panel w-full max-w-lg rounded-2xl border border-black/10 p-4 shadow-2xl dark:border-white/15 dark:bg-[#16171b]"
+          >
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                const cleaned = normalizeTickerInput(quickSearchQuery);
+                if (!cleaned) return;
+                setIsQuickSearchOpen(false);
+                setQuickSearchQuery("");
+                setActiveTab("analyze");
+                void handleSearch(cleaned);
+              }}
+              className="flex items-center gap-2 border-b border-black/8 pb-3 dark:border-white/10"
+            >
+              <Search size={16} className="shrink-0 text-slate-400" />
+              <input
+                type="text"
+                autoFocus
+                value={quickSearchQuery}
+                onChange={(e) => setQuickSearchQuery(e.target.value)}
+                placeholder="Ticker oder Aktie eingeben (z. B. NVDA, AMZN, SAP.DE) + Enter..."
+                className="w-full bg-transparent text-sm font-semibold text-slate-900 outline-none placeholder:text-slate-400 dark:text-white"
+              />
+              <kbd className="rounded bg-black/[0.06] px-1.5 py-0.5 font-mono text-[10px] font-bold text-slate-500 dark:bg-white/10 dark:text-slate-400">
+                ESC
+              </kbd>
+            </form>
+            <div className="mt-3">
+              <div className="mb-1.5 text-[10px] font-extrabold uppercase tracking-[0.16em] text-slate-400">
+                Schnellzugriff
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {["NVDA", "AMZN", "MSFT", "AAPL", "META", "SAP.DE", "RHM.DE"].map((sym) => (
+                  <button
+                    key={sym}
+                    type="button"
+                    onClick={() => {
+                      setIsQuickSearchOpen(false);
+                      setQuickSearchQuery("");
+                      setActiveTab("analyze");
+                      void handleSearch(sym);
+                    }}
+                    className="rounded-lg border border-black/10 bg-white/80 px-2.5 py-1 font-mono text-xs font-bold text-slate-800 hover:bg-slate-900 hover:text-white dark:border-white/12 dark:bg-white/5 dark:text-slate-200 dark:hover:bg-white/20"
+                  >
+                    {sym}
+                  </button>
+                ))}
+              </div>
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-black/8 pt-2.5 text-[11px] text-slate-500 dark:border-white/10 dark:text-slate-400">
+                <div className="flex flex-wrap gap-1.5">
+                  {NAV_ITEMS.map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => {
+                        selectTab(item.id);
+                        setIsQuickSearchOpen(false);
+                      }}
+                      className="rounded-md bg-black/[0.04] px-2 py-1 text-[11px] font-bold text-slate-700 hover:bg-black/10 dark:bg-white/10 dark:text-slate-200"
+                    >
+                      {item.label}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsQuickSearchOpen(false);
+                      setIsAlarmCenterOpen(true);
+                    }}
+                    className="rounded-md bg-amber-500/15 px-2 py-1 text-[11px] font-bold text-amber-800 dark:text-amber-300"
+                  >
+                    Alarme
+                  </button>
+                </div>
+                <span className="font-mono text-[10px]">Alt+B: KI Desk</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
       {showInstallHelp && (
         <div
           className="fixed inset-0 z-[200] flex items-center justify-center bg-black/40 px-4 backdrop-blur-md dark:bg-black/65"

@@ -1,5 +1,6 @@
 import React from "react";
 import PriceChart from "./PriceChart";
+import ScalableOrderTicket from "./ScalableOrderTicket";
 import BullBearDebate from "./BullBearDebate";
 import DCFValuationModel from "./DCFValuationModel";
 import InsiderSuperinvestorRadar from "./InsiderSuperinvestorRadar";
@@ -1025,7 +1026,19 @@ export default function AnalysisResult({
 
           {/* Price Chart */}
           {(activeSection === "all" || activeSection === "chart") && (
-            <PriceChart ticker={data.ticker} onStatsUpdate={handleStatsUpdate} />
+            <>
+              <PriceChart ticker={data.ticker} onStatsUpdate={handleStatsUpdate} />
+              <ScalableOrderTicket
+                ticker={data.ticker}
+                companyName={data.company_name}
+                currentPriceUsd={liveQuote?.price ?? price_data?.current_price}
+                sourceCurrency={sourceCurrency}
+                scoreValue={scoreValue}
+                change1w={price_data?.change_1w}
+                rsi={data.technical_indicators?.rsi ?? data.analysis?.technical?.rsi ?? null}
+                volatilityAnnual={data.volatility?.volatility_annual}
+              />
+            </>
           )}
 
           {/* Bull vs. Bear Debate Engine */}

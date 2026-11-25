@@ -207,6 +207,65 @@ export default function PortfolioRiskCheckCard({
           </div>
         </div>
       </div>
+
+      {/* Real-Money Trade Review Journal Summary (from PortfolioSellModal) */}
+      {(() => {
+        let entries: any[] = [];
+        try {
+          const raw = localStorage.getItem("brokerfreund:realTradeJournal_v1");
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            if (Array.isArray(parsed)) entries = parsed;
+          }
+        } catch {
+          entries = [];
+        }
+        if (entries.length === 0) return null;
+        const byTag: Record<string, { count: number; net: number }> = {};
+        let totalNet = 0;
+        let totalTax = 0;
+        for (const e of entries) {
+          const tag = String(e.tag || "Sonstiges");
+          const net = Number(e.netProfit || 0);
+          totalNet += net;
+          totalTax += Number(e.tax || 0);
+          if (!byTag[tag]) byTag[tag] = { count: 0, net: 0 };
+          byTag[tag].count += 1;
+          byTag[tag].net += net;
+        }
+        const tagRows = Object.entries(byTag).sort((a, b) => b[1].net - a[1].net);
+        return (
+          <div className="mt-4 rounded-2xl border border-black/8 bg-white/75 p-4 dark:border-white/10 dark:bg-white/5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="text-[10px] font-extrabold uppercase tracking-[0.16em] text-slate-500 dark:text-slate-400">
+                Echtgeld-Trade-Tagebuch ({entries.length} Verkäufe · Fehler- &amp; Edge-Auswertung)
+              </div>
+              <div className="flex items-center gap-3 font-mono text-xs font-bold">
+                <span className={totalNet >= 0 ? "text-emerald-700 dark:text-emerald-400" : "text-rose-700 dark:text-rose-400"}>
+                  Netto: {totalNet >= 0 ? "+" : ""}{totalNet.toFixed(2)} €
+                </span>
+                <span className="text-slate-500 dark:text-slate-400">
+                  Steuer: -{totalTax.toFixed(2)} €
+                </span>
+              </div>
+            </div>
+            <div className="mt-2.5 flex flex-wrap gap-2">
+              {tagRows.map(([tag, stats]) => (
+                <div
+                  key={tag}
+                  className={`rounded-xl border px-3 py-1.5 text-xs font-bold ${
+                    stats.net >= 0
+                      ? "border-emerald-500/20 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300"
+                      : "border-rose-500/20 bg-rose-500/10 text-rose-800 dark:text-rose-300"
+                  }`}
+                >
+                  {tag} ({stats.count}×): <span className="font-mono">{stats.net >= 0 ? "+" : ""}{stats.net.toFixed(2)} €</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        );
+      })()}
     </section>
   );
 }

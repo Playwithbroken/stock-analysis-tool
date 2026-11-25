@@ -27,9 +27,11 @@ export default function PortfolioSellModal({
   const { currency, formatPrice, convert } = useCurrency();
   const [sellSharesStr, setSellSharesStr] = useState("");
   const [sellPriceStr, setSellPriceStr] = useState("");
-  const [feeStr, setFeeStr] = useState("1.00");
+  const [venue, setVenue] = useState<"eix" | "gettex_xetra" | "custom">("eix");
+  const [feeStr, setFeeStr] = useState("0.00");
   const [churchTaxRate, setChurchTaxRate] = useState<number>(0);
   const [isEtf, setIsEtf] = useState<boolean>(false);
+  const [journalTag, setJournalTag] = useState<string>("Plan eingehalten");
 
   // Initialize inputs when holding changes
   React.useEffect(() => {
@@ -38,7 +40,8 @@ export default function PortfolioSellModal({
     setSellSharesStr(String(half));
     const liveConv = holding.currentPrice ? convert(Number(holding.currentPrice), "USD") : 0;
     setSellPriceStr(liveConv > 0 ? liveConv.toFixed(2) : "");
-    setFeeStr("1.00");
+    setVenue("eix");
+    setJournalTag("Plan eingehalten");
     setIsEtf(
       String(holding.assetClass || "").toLowerCase() === "etf" ||
         /ETF|MSCI|VWCE|EUNL|SPY|QQQ/i.test(`${holding.ticker} ${holding.name || ""}`),
@@ -50,13 +53,22 @@ export default function PortfolioSellModal({
     const totalShares = Math.max(0, Number(holding.shares) || 0);
     const sellShares = Math.max(0, Math.min(totalShares, Number(sellSharesStr.replace(",", ".")) || 0));
     const sellPriceDisplay = Math.max(0, Number(sellPriceStr.replace(",", ".")) || 0);
-    const feeDisplay = Math.max(0, Number(feeStr.replace(",", ".")) || 0);
+    const grossProceeds = sellShares * sellPriceDisplay;
+    // Exact Scalable Capital PRIME+ fee calculation:
+    // EIX: 0.00€ >= 250€, 0.99€ < 250€ | gettex & Xetra: 1.99€ flat
+    const feeDisplay =
+      venue === "eix"
+        ? grossProceeds >= 250
+          ? 0.0
+          : 0.99
+        : venue === "gettex_xetra"
+          ? 1.99
+          : Math.max(0, Number(feeStr.replace(",", ".")) || 0);
     const buyPriceDisplay =
       holding.buyPrice != null && Number.isFinite(Number(holding.buyPrice))
         ? convert(Number(holding.buyPrice), "USD")
         : sellPriceDisplay;
 
-    const grossProceeds = sellShares * sellPriceDisplay;
     const costBasis = sellShares * buyPriceDisplay;
     const pnlBeforeTax = grossProceeds - costBasis - feeDisplay;
 
@@ -92,7 +104,7 @@ export default function PortfolioSellModal({
       remainingShares,
       isFullSale,
     };
-  }, [holding, sellSharesStr, sellPriceStr, feeStr, churchTaxRate, isEtf, convert]);
+  }, [holding, sellSharesStr, sellPriceStr, venue, feeStr, churchTaxRate, isEtf, convert]);
 
   if (!isOpen || !holding || !calc) return null;
 
@@ -103,9 +115,31 @@ export default function PortfolioSellModal({
 
   const handleConfirm = () => {
     if (calc.sellShares <= 0) return;
+    // Persist real-money trade review entry in localStorage
+    try {
+      const key = "brokerfreund:realTradeJournal_v1";
+      const prev = JSON.parse(localStorage.getItem(key) || "[]");
+      const entry = {
+        id: `${Date.now()}-${holding.ticker}`,
+        date: new Date().toISOString(),
+        ticker: holding.ticker,
+        shares: calc.sellShares,
+        fullSale: calc.isFullSale,
+        venue,
+        fee: Number(calc.feeDisplay.toFixed(2)),
+        tax: Number(calc.taxAmount.toFixed(2)),
+        netProfit: Number(calc.netProfit.toFixed(2)),
+        currency,
+        tag: journalTag,
+      };
+      const next = [entry, ...(Array.isArray(prev) ? prev : [])].slice(0, 100);
+      localStorage.setItem(key, JSON.stringify(next));
+    } catch {
+      // ignore storage errors
+    }
     const label = calc.isFullSale
-      ? `Ganzverkauf ${holding.ticker} (${calc.sellShares} Stk.) · Netto-Gewinn ${calc.netProfit >= 0 ? "+" : ""}${calc.netProfit.toFixed(2)} ${currency} (nach ${calc.totalTaxRatePct.toFixed(3)} % Steuer)`
-      : `Teilverkauf ${holding.ticker} (${calc.sellShares} von ${calc.totalShares} Stk.) · Netto-Gewinn ${calc.netProfit >= 0 ? "+" : ""}${calc.netProfit.toFixed(2)} ${currency} · Rest ${calc.remainingShares} Stk.`;
+      ? `Ganzverkauf ${holding.ticker} (${calc.sellShares} Stk. · ${journalTag}) · Netto ${calc.netProfit >= 0 ? "+" : ""}${calc.netProfit.toFixed(2)} ${currency} (Gebühr ${calc.feeDisplay.toFixed(2)} ${currency})`
+      : `Teilverkauf ${holding.ticker} (${calc.sellShares} von ${calc.totalShares} Stk. · ${journalTag}) · Netto ${calc.netProfit >= 0 ? "+" : ""}${calc.netProfit.toFixed(2)} ${currency} · Rest ${calc.remainingShares} Stk.`;
     onExecuteSale(holding.ticker, calc.isFullSale ? 0 : calc.remainingShares, label);
     onClose();
   };
@@ -197,7 +231,24 @@ export default function PortfolioSellModal({
           </label>
           <label className="block">
             <div className="mb-1 text-[10px] font-extrabold uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400">
-              Ordergebühr ({currency})
+              Scalable Handelsplatz
+            </div>
+            <select
+              value={venue}
+              onChange={(e) => setVenue(e.target.value as "eix" | "gettex_xetra" | "custom")}
+              className="w-full rounded-xl border border-black/10 bg-white px-2.5 py-2 text-xs font-bold text-slate-900 dark:border-white/12 dark:bg-[#1e1f24] dark:text-white"
+            >
+              <option value="eix">EIX PRIME+ (0 € ≥ 250 €)</option>
+              <option value="gettex_xetra">gettex / Xetra (1,99 €)</option>
+              <option value="custom">Eigene Gebühr</option>
+            </select>
+          </label>
+        </div>
+
+        {venue === "custom" ? (
+          <label className="mt-2 block">
+            <div className="mb-1 text-[10px] font-extrabold uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400">
+              Eigene Ordergebühr ({currency})
             </div>
             <input
               type="number"
@@ -205,9 +256,43 @@ export default function PortfolioSellModal({
               step="0.1"
               value={feeStr}
               onChange={(e) => setFeeStr(e.target.value)}
-              className="w-full rounded-xl border border-black/10 bg-white px-3 py-2 font-mono text-sm font-bold text-slate-900 dark:border-white/12 dark:bg-white/5 dark:text-white"
+              className="w-full rounded-xl border border-black/10 bg-white px-3 py-1.5 font-mono text-xs font-bold text-slate-900 dark:border-white/12 dark:bg-white/5 dark:text-white"
             />
           </label>
+        ) : venue === "eix" && calc.grossProceeds > 0 && calc.grossProceeds < 250 ? (
+          <div className="mt-2 rounded-xl border border-amber-500/25 bg-amber-500/10 px-3 py-1.5 text-[11px] font-semibold text-amber-800 dark:text-amber-300">
+            Hinweis: Unter 250 € Volumen fallen auf EIX 0,99 € Ordergebühr an (ab 250 € → 0,00 € im PRIME+ Tarif).
+          </div>
+        ) : null}
+
+        {/* Post-Trade Journal Tagging */}
+        <div className="mt-3">
+          <div className="mb-1.5 text-[10px] font-extrabold uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400">
+            Trade-Tagebuch (Warum verkaufst du?)
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {[
+              "Plan eingehalten",
+              "Teilgewinn gesichert",
+              "Stop-Loss ausgelöst",
+              "FOMO / Zu spät",
+              "Zu früh verkauft",
+              "Stop ignoriert",
+            ].map((tag) => (
+              <button
+                key={tag}
+                type="button"
+                onClick={() => setJournalTag(tag)}
+                className={`rounded-lg px-2.5 py-1 text-[10px] font-bold transition-colors ${
+                  journalTag === tag
+                    ? "bg-slate-900 text-white dark:bg-white dark:text-black"
+                    : "border border-black/10 text-slate-600 hover:bg-black/5 dark:border-white/15 dark:text-slate-300"
+                }`}
+              >
+                {tag}
+              </button>
+            ))}
+          </div>
         </div>
 
         {/* Tax options */}

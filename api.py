@@ -8751,6 +8751,391 @@ async def push_top_long_short_setups(req: PushTopSetupsRequest):
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
+
+def _fetch_quote_spread_sync(symbol: str) -> Dict[str, Any]:
+    sym = str(symbol or "").strip().upper()
+    alpaca_configured = bool(
+        (os.getenv("ALPACA_PAPER_API_KEY") or os.getenv("ALPACA_API_KEY") or os.getenv("APCA_API_KEY_ID"))
+        and (os.getenv("ALPACA_PAPER_API_SECRET") or os.getenv("ALPACA_API_SECRET") or os.getenv("APCA_API_SECRET_KEY"))
+    )
+
+    # 1. Try institutional real-time MarketEventStore (Alpaca SIP/IEX stream if active)
+    try:
+        from src.market_event_store import MarketEventStore
+        ev = MarketEventStore().latest_event(sym, "quote")
+        if ev and ev.bid and ev.ask and ev.bid > 0 and ev.ask >= ev.bid:
+            mid = (float(ev.bid) + float(ev.ask)) / 2.0
+            spread_abs = float(ev.ask) - float(ev.bid)
+            spread_pct = (spread_abs / mid) * 100.0 if mid > 0 else 0.0
+            return {
+                "symbol": sym,
+                "bid": round(float(ev.bid), 4),
+                "ask": round(float(ev.ask), 4),
+                "midpoint": round(mid, 4),
+                "spread_abs": round(spread_abs, 4),
+                "spread_pct": round(spread_pct, 4),
+                "spread_bps": round(spread_pct * 100.0, 1),
+                "currency": "EUR" if any(sym.endswith(s) for s in [".DE", ".F", ".AS", ".PA", ".MI", ".MC"]) else "USD",
+                "source": f"stream:{ev.provider}:{ev.feed}",
+                "is_realtime_stream": True,
+                "alpaca_broker_configured": alpaca_configured,
+            }
+    except Exception:
+        pass
+
+    # 2. Try exchange quote bid/ask via yfinance
+    is_eu = any(sym.endswith(s) for s in [".DE", ".F", ".AS", ".PA", ".MI", ".MC"])
+    curr = "EUR" if is_eu else "USD"
+    bid_val: Optional[float] = None
+    ask_val: Optional[float] = None
+    last_px: Optional[float] = None
+    try:
+        import yfinance as yf
+        t_obj = yf.Ticker(sym)
+        info = t_obj.info or {}
+        b_raw = info.get("bid")
+        a_raw = info.get("ask")
+        p_raw = info.get("currentPrice") or info.get("regularMarketPrice") or info.get("previousClose")
+        if isinstance(b_raw, (int, float)) and b_raw > 0:
+            bid_val = float(b_raw)
+        if isinstance(a_raw, (int, float)) and a_raw > 0:
+            ask_val = float(a_raw)
+        if isinstance(p_raw, (int, float)) and p_raw > 0:
+            last_px = float(p_raw)
+        if info.get("currency"):
+            curr = str(info.get("currency")).upper()
+    except Exception:
+        pass
+
+    if not last_px:
+        try:
+            q = get_data_fetcher().get_quick_quote(sym) or {}
+            if q.get("price"):
+                last_px = float(q["price"])
+        except Exception:
+            pass
+
+    if bid_val and ask_val and ask_val >= bid_val and (ask_val - bid_val) / max(bid_val, 1e-6) < 0.08:
+        mid = (bid_val + ask_val) / 2.0
+        spread_abs = ask_val - bid_val
+        spread_pct = (spread_abs / mid) * 100.0 if mid > 0 else 0.0
+        return {
+            "symbol": sym,
+            "bid": round(bid_val, 4),
+            "ask": round(ask_val, 4),
+            "midpoint": round(mid, 4),
+            "spread_abs": round(spread_abs, 4),
+            "spread_pct": round(spread_pct, 4),
+            "spread_bps": round(spread_pct * 100.0, 1),
+            "currency": curr,
+            "source": "exchange_quote",
+            "is_realtime_stream": False,
+            "alpaca_broker_configured": alpaca_configured,
+        }
+
+    # 3. Transparent spread estimation when exchange orderbook is closed / bid=0
+    px = last_px or 0.0
+    est_bps = 12.0 if not is_eu else 16.0
+    half_spread = px * (est_bps / 20000.0)
+    est_bid = max(0.0, px - half_spread)
+    est_ask = px + half_spread
+    return {
+        "symbol": sym,
+        "bid": round(est_bid, 4) if px > 0 else None,
+        "ask": round(est_ask, 4) if px > 0 else None,
+        "midpoint": round(px, 4) if px > 0 else None,
+        "spread_abs": round(est_ask - est_bid, 4) if px > 0 else None,
+        "spread_pct": round(est_bps / 100.0, 4),
+        "spread_bps": est_bps,
+        "currency": curr,
+        "source": "reference_spread_estimate",
+        "is_realtime_stream": False,
+        "alpaca_broker_configured": alpaca_configured,
+    }
+
+
+@app.get("/api/market/quote-spread/{ticker}")
+async def get_market_quote_spread(ticker: str):
+    """Return live Bid/Ask quote, spread in bps/%, feed source, and API-broker readiness."""
+    try:
+        data = await asyncio.to_thread(_fetch_quote_spread_sync, ticker)
+        return convert_numpy_types(data)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+class StrategyBacktestRequest(BaseModel):
+    ticker: str
+    strategy: str = "momentum_breakout"  # momentum_breakout | rsi_pullback | short_breakdown | combo_long_short
+    period: str = "2y"  # 1y | 2y | 5y
+    starting_capital_eur: float = 10000.0
+    risk_pct: float = 1.0
+    rr_ratio: float = 2.0
+    venue: str = "eix"  # eix | gettex_xetra
+
+
+def _run_walk_forward_backtest_sync(req: StrategyBacktestRequest) -> Dict[str, Any]:
+    import yfinance as yf
+    from src.performance_metrics import calculate_paper_trade_german_tax_step
+
+    sym = str(req.ticker or "").strip().upper()
+    period = req.period if req.period in {"1y", "2y", "5y"} else "2y"
+    hist = yf.Ticker(sym).history(period=period, interval="1d", auto_adjust=True)
+    if hist is None or len(hist) < 65:
+        raise ValueError(f"Nicht genügend historische Kursdaten für {sym} ({period}).")
+
+    closes = hist["Close"].astype(float).values
+    highs = hist["High"].astype(float).values
+    lows = hist["Low"].astype(float).values
+    vols = hist["Volume"].astype(float).values
+    dates = [str(d)[:10] for d in hist.index]
+
+    is_eu = any(sym.endswith(s) for s in [".DE", ".F", ".AS", ".PA", ".MI", ".MC"])
+    fx_to_eur = 1.0 if is_eu else (1.0 / 1.085)
+
+    n = len(closes)
+    # Precompute causal indicators (no lookahead!)
+    sma20 = np.full(n, np.nan)
+    sma50 = np.full(n, np.nan)
+    vol20 = np.full(n, np.nan)
+    rsi14 = np.full(n, 50.0)
+    atr14 = np.full(n, np.nan)
+
+    for i in range(n):
+        if i >= 19:
+            sma20[i] = float(np.mean(closes[i - 19 : i + 1]))
+            vol20[i] = float(np.mean(vols[i - 19 : i + 1]))
+        if i >= 49:
+            sma50[i] = float(np.mean(closes[i - 49 : i + 1]))
+        if i >= 14:
+            deltas = np.diff(closes[i - 14 : i + 1])
+            gains = np.maximum(deltas, 0.0)
+            losses_arr = np.maximum(-deltas, 0.0)
+            avg_g = float(np.mean(gains))
+            avg_l = float(np.mean(losses_arr))
+            rsi14[i] = 100.0 if avg_l == 0 else (100.0 - (100.0 / (1.0 + avg_g / avg_l)))
+            trs = []
+            for k in range(i - 13, i + 1):
+                tr = max(
+                    highs[k] - lows[k],
+                    abs(highs[k] - closes[k - 1]),
+                    abs(lows[k] - closes[k - 1]),
+                )
+                trs.append(tr)
+            atr14[i] = float(np.mean(trs))
+
+    start_cap = max(500.0, float(req.starting_capital_eur or 10000.0))
+    risk_pct = max(0.25, min(5.0, float(req.risk_pct or 1.0)))
+    rr = max(1.2, min(5.0, float(req.rr_ratio or 2.0)))
+
+    equity_net = start_cap
+    peak_eq = start_cap
+    max_dd_pct = 0.0
+    loss_pool_eur = 0.0
+    total_tax_eur = 0.0
+    total_fees_eur = 0.0
+    gross_pnl_sum_eur = 0.0
+
+    trades_log: List[Dict[str, Any]] = []
+    equity_curve: List[Dict[str, Any]] = []
+
+    start_idx = 52
+    bh_start_price = closes[start_idx]
+
+    in_pos = False
+    pos_dir = "LONG"
+    pos_entry = 0.0
+    pos_stop = 0.0
+    pos_tp = 0.0
+    pos_shares = 0
+    pos_entry_idx = 0
+    pos_entry_date = ""
+
+    for i in range(start_idx, n):
+        c_px = closes[i]
+        h_px = highs[i]
+        l_px = lows[i]
+
+        if in_pos:
+            exit_px: Optional[float] = None
+            exit_reason = ""
+            if pos_dir == "LONG":
+                if l_px <= pos_stop:
+                    exit_px = pos_stop
+                    exit_reason = "SL"
+                elif h_px >= pos_tp:
+                    exit_px = pos_tp
+                    exit_reason = "TP"
+                elif (i - pos_entry_idx) >= 20:
+                    exit_px = c_px
+                    exit_reason = "TIME (20T)"
+            else:
+                if h_px >= pos_stop:
+                    exit_px = pos_stop
+                    exit_reason = "SL"
+                elif l_px <= pos_tp:
+                    exit_px = pos_tp
+                    exit_reason = "TP"
+                elif (i - pos_entry_idx) >= 20:
+                    exit_px = c_px
+                    exit_reason = "TIME (20T)"
+
+            if exit_px is not None:
+                gross_local = (
+                    (pos_entry - exit_px) * pos_shares
+                    if pos_dir == "SHORT"
+                    else (exit_px - pos_entry) * pos_shares
+                )
+                gross_eur = gross_local * fx_to_eur
+                order_vol_eur = pos_entry * pos_shares * fx_to_eur
+                # Scalable PRIME+ exact fee + realistic 0.06% spread/slippage per leg
+                leg_fee = (0.0 if order_vol_eur >= 250.0 else 0.99) if req.venue == "eix" else 1.99
+                spread_slip_eur = (pos_entry + exit_px) * pos_shares * fx_to_eur * 0.0006
+                fx_fee_eur = (0.0 if is_eu else (order_vol_eur * 2.0 * 0.0015))
+                friction_eur = round(leg_fee * 2.0 + spread_slip_eur + fx_fee_eur, 2)
+
+                tax_step = calculate_paper_trade_german_tax_step(
+                    gross_pnl=gross_eur,
+                    friction=friction_eur,
+                    current_loss_pool=loss_pool_eur,
+                    current_freibetrag=0.0,  # Strictly without Freibetrag
+                )
+                loss_pool_eur = tax_step["loss_pool_after"]
+                trade_tax = tax_step["tax_paid_eur"]
+                trade_net = tax_step["net_after_tax"]
+
+                total_fees_eur += friction_eur
+                total_tax_eur += trade_tax
+                gross_pnl_sum_eur += gross_eur
+                equity_net = round(equity_net + trade_net, 2)
+                if equity_net > peak_eq:
+                    peak_eq = equity_net
+                dd = ((peak_eq - equity_net) / peak_eq) * 100.0 if peak_eq > 0 else 0.0
+                if dd > max_dd_pct:
+                    max_dd_pct = dd
+
+                trades_log.append(
+                    {
+                        "entry_date": pos_entry_date,
+                        "exit_date": dates[i],
+                        "direction": pos_dir,
+                        "shares": pos_shares,
+                        "entry_price": round(pos_entry * fx_to_eur, 2),
+                        "exit_price": round(exit_px * fx_to_eur, 2),
+                        "exit_reason": exit_reason,
+                        "gross_eur": round(gross_eur, 2),
+                        "fees_eur": round(friction_eur, 2),
+                        "tax_eur": round(trade_tax, 2),
+                        "net_eur": round(trade_net, 2),
+                    }
+                )
+                in_pos = False
+
+        if not in_pos and i < n - 1 and not np.isnan(sma20[i]) and not np.isnan(sma50[i]) and not np.isnan(atr14[i]):
+            # Evaluate causal signal at close of bar i
+            sig_dir: Optional[str] = None
+            prev_high20 = float(np.max(highs[i - 20 : i])) if i >= 20 else c_px
+            prev_low20 = float(np.min(lows[i - 20 : i])) if i >= 20 else c_px
+            rvol = (vols[i] / vol20[i]) if (vol20[i] and vol20[i] > 0) else 1.0
+
+            if req.strategy == "momentum_breakout":
+                if c_px > sma20[i] and sma20[i] > sma50[i] and c_px >= prev_high20 * 0.995 and rsi14[i] < 73 and rvol >= 1.05:
+                    sig_dir = "LONG"
+            elif req.strategy == "rsi_pullback":
+                if c_px > sma50[i] * 0.96 and rsi14[i] <= 38.0 and closes[i] > closes[i - 1]:
+                    sig_dir = "LONG"
+            elif req.strategy == "short_breakdown":
+                if c_px < sma20[i] and sma20[i] < sma50[i] and c_px <= prev_low20 * 1.005 and rsi14[i] > 28:
+                    sig_dir = "SHORT"
+            else:  # combo_long_short
+                if c_px > sma20[i] and sma20[i] > sma50[i] and c_px >= prev_high20 * 0.995 and rsi14[i] < 73:
+                    sig_dir = "LONG"
+                elif c_px < sma20[i] and sma20[i] < sma50[i] and c_px <= prev_low20 * 1.005 and rsi14[i] > 28:
+                    sig_dir = "SHORT"
+
+            if sig_dir:
+                stop_dist_local = max(atr14[i] * 1.6, c_px * 0.022)
+                risk_budget_eur = (equity_net * risk_pct) / 100.0
+                stop_dist_eur = stop_dist_local * fx_to_eur
+                shares = max(1, int(risk_budget_eur // max(stop_dist_eur, 0.05)))
+                # Cap single position at 35% of equity so simulation stays realistic
+                max_afford = max(1, int((equity_net * 0.35) // max(c_px * fx_to_eur, 0.05)))
+                shares = min(shares, max_afford)
+
+                in_pos = True
+                pos_dir = sig_dir
+                pos_entry = c_px
+                pos_shares = shares
+                pos_entry_idx = i
+                pos_entry_date = dates[i]
+                if sig_dir == "LONG":
+                    pos_stop = c_px - stop_dist_local
+                    pos_tp = c_px + stop_dist_local * rr
+                else:
+                    pos_stop = c_px + stop_dist_local
+                    pos_tp = max(0.01, c_px - stop_dist_local * rr)
+
+        # Sample ~60 points along equity curve for crisp rendering
+        step_mod = max(1, (n - start_idx) // 60)
+        if (i - start_idx) % step_mod == 0 or i == n - 1:
+            bh_eq = round(start_cap * (c_px / bh_start_price), 2) if bh_start_price > 0 else start_cap
+            equity_curve.append(
+                {
+                    "date": dates[i],
+                    "strategy_net_eur": round(equity_net, 2),
+                    "buy_hold_eur": bh_eq,
+                }
+            )
+
+    total_trades = len(trades_log)
+    wins = [t for t in trades_log if t["net_eur"] > 0]
+    losses = [t for t in trades_log if t["net_eur"] <= 0]
+    win_rate = (len(wins) / total_trades * 100.0) if total_trades > 0 else 0.0
+    gross_wins = sum(t["net_eur"] for t in wins)
+    gross_losses = abs(sum(t["net_eur"] for t in losses))
+    profit_factor = round(gross_wins / gross_losses, 2) if gross_losses > 0 else (9.99 if gross_wins > 0 else 0.0)
+    net_return_eur = round(equity_net - start_cap, 2)
+    net_return_pct = round((net_return_eur / start_cap) * 100.0, 2)
+    expectancy_eur = round(net_return_eur / total_trades, 2) if total_trades > 0 else 0.0
+    bh_return_pct = round(((closes[-1] / bh_start_price) - 1.0) * 100.0, 2) if bh_start_price > 0 else 0.0
+
+    return {
+        "ticker": sym,
+        "strategy": req.strategy,
+        "period": period,
+        "bars_tested": int(n - start_idx),
+        "starting_capital_eur": round(start_cap, 2),
+        "ending_equity_net_eur": round(equity_net, 2),
+        "total_trades": total_trades,
+        "wins": len(wins),
+        "losses": len(losses),
+        "win_rate_pct": round(win_rate, 1),
+        "profit_factor": profit_factor,
+        "expectancy_eur": expectancy_eur,
+        "max_drawdown_pct": round(max_dd_pct, 2),
+        "gross_return_eur": round(gross_pnl_sum_eur, 2),
+        "total_fees_eur": round(total_fees_eur, 2),
+        "total_tax_eur": round(total_tax_eur, 2),
+        "loss_pool_remaining_eur": round(loss_pool_eur, 2),
+        "net_return_after_tax_eur": net_return_eur,
+        "net_return_after_tax_pct": net_return_pct,
+        "buy_and_hold_return_pct": bh_return_pct,
+        "equity_curve": equity_curve,
+        "recent_trades": list(reversed(trades_log[-12:])),
+    }
+
+
+@app.post("/api/backtest/run")
+async def run_strategy_backtest(req: StrategyBacktestRequest):
+    """Run causal Walk-Forward Backtest including Scalable PRIME+ fees & 26.375% German tax."""
+    try:
+        result = await asyncio.to_thread(_run_walk_forward_backtest_sync, req)
+        return convert_numpy_types(result)
+    except ValueError as ve:
+        raise HTTPException(status_code=400, detail=str(ve))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
 @app.get("/api/settings/profile")
 async def get_workspace_profile():
     try:

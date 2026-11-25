@@ -1,6 +1,13 @@
 import React, { useMemo, useState } from "react";
-import { X, Scissors, Check, AlertTriangle } from "lucide-react";
+import { X, Scissors, Check, AlertTriangle, Plus } from "lucide-react";
 import { useCurrency } from "../context/CurrencyContext";
+import {
+  FifoTaxLot,
+  addManualFifoLot,
+  getOrSeedFifoLots,
+  previewFifoSale,
+  saveFifoLots,
+} from "../lib/fifoTaxLots";
 
 export interface SellableHolding {
   ticker: string;
@@ -8,23 +15,33 @@ export interface SellableHolding {
   shares: number;
   buyPrice?: number | null;
   currentPrice?: number | null;
+  purchaseDate?: string | null;
   assetClass?: string;
 }
 
 interface PortfolioSellModalProps {
   isOpen: boolean;
+  portfolioId?: string;
   holding: SellableHolding | null;
   onClose: () => void;
-  onExecuteSale: (ticker: string, remainingShares: number, summary: string) => void;
+  onExecuteSale: (
+    ticker: string,
+    remainingShares: number,
+    summary: string,
+    newWeightedBuyPriceUsd?: number,
+  ) => void;
+  onAddTrancheSync?: (ticker: string, totalShares: number, weightedAvgUsd: number) => void;
 }
 
 export default function PortfolioSellModal({
   isOpen,
+  portfolioId = "default",
   holding,
   onClose,
   onExecuteSale,
+  onAddTrancheSync,
 }: PortfolioSellModalProps) {
-  const { currency, formatPrice, convert } = useCurrency();
+  const { currency, formatPrice, convert, exchangeRate } = useCurrency();
   const [sellSharesStr, setSellSharesStr] = useState("");
   const [sellPriceStr, setSellPriceStr] = useState("");
   const [venue, setVenue] = useState<"eix" | "gettex_xetra" | "custom">("eix");
@@ -33,29 +50,48 @@ export default function PortfolioSellModal({
   const [isEtf, setIsEtf] = useState<boolean>(false);
   const [journalTag, setJournalTag] = useState<string>("Plan eingehalten");
 
-  // Initialize inputs when holding changes
+  // FIFO Tranchen state
+  const [lots, setLots] = useState<FifoTaxLot[]>([]);
+  const [showAddLot, setShowAddLot] = useState(false);
+  const [newLotShares, setNewLotShares] = useState("");
+  const [newLotPrice, setNewLotPrice] = useState("");
+  const [newLotDate, setNewLotDate] = useState(() => new Date().toISOString().slice(0, 10));
+
   React.useEffect(() => {
     if (!holding || !isOpen) return;
-    const half = holding.shares >= 2 ? Math.floor((holding.shares / 2) * 10000) / 10000 : holding.shares;
+    const seeded = getOrSeedFifoLots(
+      portfolioId,
+      holding.ticker,
+      holding.shares,
+      holding.buyPrice,
+      holding.purchaseDate,
+    );
+    setLots(seeded);
+    const total = seeded.reduce((s, l) => s + l.shares, 0) || holding.shares;
+    const half = total >= 2 ? Math.floor((total / 2) * 10000) / 10000 : total;
     setSellSharesStr(String(half));
     const liveConv = holding.currentPrice ? convert(Number(holding.currentPrice), "USD") : 0;
     setSellPriceStr(liveConv > 0 ? liveConv.toFixed(2) : "");
     setVenue("eix");
     setJournalTag("Plan eingehalten");
+    setShowAddLot(false);
     setIsEtf(
       String(holding.assetClass || "").toLowerCase() === "etf" ||
         /ETF|MSCI|VWCE|EUNL|SPY|QQQ/i.test(`${holding.ticker} ${holding.name || ""}`),
     );
-  }, [holding, isOpen, convert]);
+  }, [holding, isOpen, portfolioId, convert]);
 
   const calc = useMemo(() => {
     if (!holding) return null;
-    const totalShares = Math.max(0, Number(holding.shares) || 0);
+    const totalShares = Math.max(
+      0,
+      lots.length ? lots.reduce((s, l) => s + l.shares, 0) : Number(holding.shares) || 0,
+    );
     const sellShares = Math.max(0, Math.min(totalShares, Number(sellSharesStr.replace(",", ".")) || 0));
     const sellPriceDisplay = Math.max(0, Number(sellPriceStr.replace(",", ".")) || 0);
     const grossProceeds = sellShares * sellPriceDisplay;
-    // Exact Scalable Capital PRIME+ fee calculation:
-    // EIX: 0.00€ >= 250€, 0.99€ < 250€ | gettex & Xetra: 1.99€ flat
+
+    // Exact Scalable Capital PRIME+ fee calculation
     const feeDisplay =
       venue === "eix"
         ? grossProceeds >= 250
@@ -64,13 +100,19 @@ export default function PortfolioSellModal({
         : venue === "gettex_xetra"
           ? 1.99
           : Math.max(0, Number(feeStr.replace(",", ".")) || 0);
-    const buyPriceDisplay =
+
+    // German § 20 Abs. 4 Satz 7 EStG FIFO Cost Basis across dated tranches
+    const fifo = previewFifoSale(lots, sellShares);
+    const fifoCostDisplay = convert(fifo.fifoCostBasisUsd, "USD");
+    const avgBuyPriceDisplay =
       holding.buyPrice != null && Number.isFinite(Number(holding.buyPrice))
         ? convert(Number(holding.buyPrice), "USD")
         : sellPriceDisplay;
+    const avgCostDisplay = sellShares * avgBuyPriceDisplay;
 
-    const costBasis = sellShares * buyPriceDisplay;
+    const costBasis = lots.length > 0 && fifo.fifoCostBasisUsd > 0 ? fifoCostDisplay : avgCostDisplay;
     const pnlBeforeTax = grossProceeds - costBasis - feeDisplay;
+    const avgPnlBeforeTax = grossProceeds - avgCostDisplay - feeDisplay;
 
     // German § 32d EStG exact formula (strictly WITHOUT Sparer-Pauschbetrag)
     const abgRate = 0.25 / (1 + 0.25 * churchTaxRate);
@@ -81,6 +123,7 @@ export default function PortfolioSellModal({
 
     const taxableGain = pnlBeforeTax > 0 ? pnlBeforeTax * taxableFactor : 0;
     const taxAmount = taxableGain * totalTaxRate;
+    const avgTaxAmount = (avgPnlBeforeTax > 0 ? avgPnlBeforeTax * taxableFactor : 0) * totalTaxRate;
     const lossPoolAdd = pnlBeforeTax < 0 ? Math.abs(pnlBeforeTax) * taxableFactor : 0;
     const netProfit = pnlBeforeTax - taxAmount;
     const netPayout = grossProceeds - feeDisplay - taxAmount;
@@ -91,31 +134,51 @@ export default function PortfolioSellModal({
       totalShares,
       sellShares,
       sellPriceDisplay,
-      buyPriceDisplay,
       feeDisplay,
       grossProceeds,
       costBasis,
       pnlBeforeTax,
       totalTaxRatePct: totalTaxRate * 100,
       taxAmount,
+      avgTaxAmount,
       lossPoolAdd,
       netProfit,
       netPayout,
       remainingShares,
       isFullSale,
+      fifo,
     };
-  }, [holding, sellSharesStr, sellPriceStr, venue, feeStr, churchTaxRate, isEtf, convert]);
+  }, [holding, lots, sellSharesStr, sellPriceStr, venue, feeStr, churchTaxRate, isEtf, convert]);
 
   if (!isOpen || !holding || !calc) return null;
 
   const setFraction = (frac: number) => {
-    const qty = frac >= 1 ? holding.shares : Number((holding.shares * frac).toFixed(4));
+    const qty = frac >= 1 ? calc.totalShares : Number((calc.totalShares * frac).toFixed(4));
     setSellSharesStr(String(qty));
+  };
+
+  const handleAddTranche = () => {
+    const sh = Number(newLotShares.replace(",", "."));
+    const pxDisp = Number(newLotPrice.replace(",", "."));
+    if (!sh || sh <= 0 || !pxDisp || pxDisp <= 0) return;
+    // Convert display currency back to USD for storage consistency
+    const pxUsd = currency === "EUR" && exchangeRate > 0 ? pxDisp / exchangeRate : pxDisp;
+    const res = addManualFifoLot(portfolioId, holding.ticker, {
+      shares: sh,
+      buyPriceUsd: pxUsd,
+      purchaseDate: newLotDate || new Date().toISOString().slice(0, 10),
+    });
+    setLots(res.lots);
+    setNewLotShares("");
+    setNewLotPrice("");
+    setShowAddLot(false);
+    onAddTrancheSync?.(holding.ticker, res.totalShares, res.weightedAvgUsd);
   };
 
   const handleConfirm = () => {
     if (calc.sellShares <= 0) return;
-    // Persist real-money trade review entry in localStorage
+    saveFifoLots(portfolioId, holding.ticker, calc.isFullSale ? [] : calc.fifo.remainingLots);
+
     try {
       const key = "brokerfreund:realTradeJournal_v1";
       const prev = JSON.parse(localStorage.getItem(key) || "[]");
@@ -135,12 +198,18 @@ export default function PortfolioSellModal({
       const next = [entry, ...(Array.isArray(prev) ? prev : [])].slice(0, 100);
       localStorage.setItem(key, JSON.stringify(next));
     } catch {
-      // ignore storage errors
+      // ignore
     }
+
     const label = calc.isFullSale
-      ? `Ganzverkauf ${holding.ticker} (${calc.sellShares} Stk. · ${journalTag}) · Netto ${calc.netProfit >= 0 ? "+" : ""}${calc.netProfit.toFixed(2)} ${currency} (Gebühr ${calc.feeDisplay.toFixed(2)} ${currency})`
-      : `Teilverkauf ${holding.ticker} (${calc.sellShares} von ${calc.totalShares} Stk. · ${journalTag}) · Netto ${calc.netProfit >= 0 ? "+" : ""}${calc.netProfit.toFixed(2)} ${currency} · Rest ${calc.remainingShares} Stk.`;
-    onExecuteSale(holding.ticker, calc.isFullSale ? 0 : calc.remainingShares, label);
+      ? `FIFO-Ganzverkauf ${holding.ticker} (${calc.sellShares} Stk. · ${journalTag}) · Netto ${calc.netProfit >= 0 ? "+" : ""}${calc.netProfit.toFixed(2)} ${currency}`
+      : `FIFO-Teilverkauf ${holding.ticker} (${calc.sellShares} von ${calc.totalShares} Stk. · ${journalTag}) · Netto ${calc.netProfit >= 0 ? "+" : ""}${calc.netProfit.toFixed(2)} ${currency} · Rest ${calc.remainingShares} Stk.`;
+    onExecuteSale(
+      holding.ticker,
+      calc.isFullSale ? 0 : calc.remainingShares,
+      label,
+      calc.fifo.remainingWeightedAvgUsd > 0 ? Number(calc.fifo.remainingWeightedAvgUsd.toFixed(4)) : undefined,
+    );
     onClose();
   };
 
@@ -155,20 +224,20 @@ export default function PortfolioSellModal({
         aria-modal="true"
         aria-labelledby="portfolio-sell-title"
         onClick={(e) => e.stopPropagation()}
-        className="surface-panel w-full max-w-lg rounded-[1.8rem] border border-black/10 p-6 shadow-2xl dark:border-white/15 dark:bg-[#16171b]"
+        className="surface-panel max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-[1.8rem] border border-black/10 p-6 shadow-2xl dark:border-white/15 dark:bg-[#16171b]"
       >
         <div className="flex items-start justify-between gap-3">
           <div>
             <div className="inline-flex items-center gap-1.5 text-[10px] font-extrabold uppercase tracking-[0.2em] text-amber-700 dark:text-amber-400">
               <Scissors size={12} />
-              Teilverkauf &amp; Ganzverkauf · dt. Steuer (ohne Freibetrag)
+              Deutscher FIFO-Verkaufsrechner (§ 20 EStG · ohne Freibetrag)
             </div>
             <h3 id="portfolio-sell-title" className="mt-1.5 text-xl font-black text-slate-900 dark:text-white">
               {holding.ticker} verkaufen
             </h3>
             <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-              Bestand: <strong className="text-slate-800 dark:text-slate-200">{holding.shares} Stück</strong>
-              {holding.buyPrice != null ? ` · Einstand ${formatPrice(holding.buyPrice)}` : ""}
+              Bestand: <strong className="text-slate-800 dark:text-slate-200">{calc.totalShares} Stück</strong> in{" "}
+              <strong>{lots.length} FIFO-Kauftranche(n)</strong>
             </p>
           </div>
           <button
@@ -181,8 +250,69 @@ export default function PortfolioSellModal({
           </button>
         </div>
 
+        {/* FIFO Tranches Strip */}
+        <div className="mt-3 rounded-2xl border border-black/8 bg-black/[0.02] p-3 dark:border-white/10 dark:bg-white/[0.03]">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[10px] font-extrabold uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400">
+              FIFO-Kauftranchen (älteste wird zuerst versteuert)
+            </span>
+            <button
+              type="button"
+              onClick={() => setShowAddLot((prev) => !prev)}
+              className="inline-flex items-center gap-1 rounded-md bg-black/[0.05] px-2 py-0.5 text-[10px] font-bold text-slate-700 hover:bg-black/10 dark:bg-white/10 dark:text-slate-200"
+            >
+              <Plus size={10} /> Nachkauf-Tranche
+            </button>
+          </div>
+
+          {showAddLot ? (
+            <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-4">
+              <input
+                type="number"
+                step="0.01"
+                placeholder="Stück"
+                value={newLotShares}
+                onChange={(e) => setNewLotShares(e.target.value)}
+                className="rounded-lg border border-black/10 bg-white px-2.5 py-1.5 font-mono text-xs dark:border-white/15 dark:bg-black/30 dark:text-white"
+              />
+              <input
+                type="number"
+                step="0.01"
+                placeholder={`Kaufkurs (${currency})`}
+                value={newLotPrice}
+                onChange={(e) => setNewLotPrice(e.target.value)}
+                className="rounded-lg border border-black/10 bg-white px-2.5 py-1.5 font-mono text-xs dark:border-white/15 dark:bg-black/30 dark:text-white"
+              />
+              <input
+                type="date"
+                value={newLotDate}
+                onChange={(e) => setNewLotDate(e.target.value)}
+                className="rounded-lg border border-black/10 bg-white px-2 py-1.5 text-xs dark:border-white/15 dark:bg-black/30 dark:text-white"
+              />
+              <button
+                type="button"
+                onClick={handleAddTranche}
+                className="rounded-lg bg-slate-900 px-2.5 py-1.5 text-xs font-bold text-white dark:bg-white dark:text-black"
+              >
+                Hinzufügen
+              </button>
+            </div>
+          ) : null}
+
+          <div className="mt-2 flex flex-wrap gap-1.5">
+            {calc.fifo.consumed.map((c, idx) => (
+              <span
+                key={`${c.lotId}-${idx}`}
+                className="rounded-lg border border-amber-500/25 bg-amber-500/10 px-2 py-1 font-mono text-[10px] font-bold text-amber-900 dark:text-amber-300"
+              >
+                FIFO #{idx + 1} ({c.purchaseDate}): {c.sharesConsumed} Stk. @ {formatPrice(c.buyPriceUsd, undefined, "USD")}
+              </span>
+            ))}
+          </div>
+        </div>
+
         {/* Quick Fraction Pills */}
-        <div className="mt-4 flex flex-wrap gap-1.5">
+        <div className="mt-3 flex flex-wrap gap-1.5">
           {[
             { label: "25 %", frac: 0.25 },
             { label: "50 %", frac: 0.5 },
@@ -201,7 +331,7 @@ export default function PortfolioSellModal({
         </div>
 
         {/* Inputs */}
-        <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
           <label className="block">
             <div className="mb-1 text-[10px] font-extrabold uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400">
               Stückzahl
@@ -209,7 +339,7 @@ export default function PortfolioSellModal({
             <input
               type="number"
               min="0"
-              max={holding.shares}
+              max={calc.totalShares}
               step="0.0001"
               value={sellSharesStr}
               onChange={(e) => setSellSharesStr(e.target.value)}
@@ -340,7 +470,13 @@ export default function PortfolioSellModal({
             </span>
           </div>
           <div className="flex justify-between">
-            <span className="text-slate-500 dark:text-slate-400">Gewinn / Verlust vor Steuer (nach Gebühr)</span>
+            <span className="text-slate-500 dark:text-slate-400">FIFO-Einstandskosten (verkaufte Tranchen)</span>
+            <span className="font-mono font-bold text-slate-700 dark:text-slate-300">
+              -{calc.costBasis.toFixed(2)} {currency}
+            </span>
+          </div>
+          <div className="flex justify-between">
+            <span className="text-slate-500 dark:text-slate-400">FIFO-Gewinn vor Steuer (nach {calc.feeDisplay.toFixed(2)} {currency} Gebühr)</span>
             <span
               className={`font-mono font-bold ${
                 calc.pnlBeforeTax >= 0 ? "text-emerald-700 dark:text-emerald-400" : "text-rose-700 dark:text-rose-400"
@@ -353,7 +489,7 @@ export default function PortfolioSellModal({
           {calc.pnlBeforeTax > 0 ? (
             <div className="flex justify-between">
               <span className="text-slate-500 dark:text-slate-400">
-                Abgeltungsteuer + Soli ({calc.totalTaxRatePct.toFixed(3)} %{isEtf ? " · 70 % Basis" : ""})
+                FIFO-Steuer ({calc.totalTaxRatePct.toFixed(3)} %{isEtf ? " · 70 % Basis" : ""})
               </span>
               <span className="font-mono font-bold text-rose-700 dark:text-rose-400">
                 -{calc.taxAmount.toFixed(2)} {currency}
@@ -367,9 +503,15 @@ export default function PortfolioSellModal({
               </span>
             </div>
           )}
+          {lots.length > 1 && Math.abs(calc.taxAmount - calc.avgTaxAmount) >= 0.5 ? (
+            <div className="text-[11px] text-amber-800 dark:text-amber-300">
+              FIFO-Effekt: {calc.taxAmount > calc.avgTaxAmount ? "+" : ""}
+              {(calc.taxAmount - calc.avgTaxAmount).toFixed(2)} {currency} Steuer gegenüber Durchschnittskurs.
+            </div>
+          ) : null}
           <div className="border-t border-black/8 pt-2 dark:border-white/10">
             <div className="flex justify-between text-sm">
-              <span className="font-extrabold text-slate-900 dark:text-white">Echter Netto-Gewinn</span>
+              <span className="font-extrabold text-slate-900 dark:text-white">Echter Netto-Gewinn (FIFO)</span>
               <span
                 className={`font-mono font-black ${
                   calc.netProfit >= 0 ? "text-emerald-700 dark:text-emerald-400" : "text-rose-700 dark:text-rose-400"
@@ -388,13 +530,13 @@ export default function PortfolioSellModal({
             <div className="mt-1 flex justify-between text-xs">
               <span className="text-slate-500 dark:text-slate-400">Restbestand im Depot</span>
               <span className="font-mono font-bold text-slate-800 dark:text-slate-200">
-                {calc.isFullSale ? "0 Stk. (Position wird geschlossen)" : `${calc.remainingShares} Stk.`}
+                {calc.isFullSale ? "0 Stk. (Position geschlossen)" : `${calc.remainingShares} Stk.`}
               </span>
             </div>
           </div>
         </div>
 
-        {holding.buyPrice == null ? (
+        {holding.buyPrice == null && lots.length <= 1 ? (
           <div className="mt-3 flex items-center gap-2 rounded-xl border border-amber-500/25 bg-amber-500/10 px-3 py-2 text-[11px] font-semibold text-amber-800 dark:text-amber-300">
             <AlertTriangle size={14} className="shrink-0" />
             Kein Kaufkurs hinterlegt – Berechnung nutzt aktuellen Kurs als Einstand.
@@ -416,7 +558,7 @@ export default function PortfolioSellModal({
             className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-4 py-2 text-xs font-extrabold uppercase tracking-[0.12em] text-white hover:bg-rose-700 disabled:opacity-50"
           >
             <Check size={14} />
-            {calc.isFullSale ? "Ganzverkauf buchen" : "Teilverkauf buchen"}
+            {calc.isFullSale ? "FIFO-Ganzverkauf buchen" : "FIFO-Teilverkauf buchen"}
           </button>
         </div>
       </div>

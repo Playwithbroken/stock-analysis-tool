@@ -1,6 +1,7 @@
 import React from "react";
 import PriceChart from "./PriceChart";
 import ScalableOrderTicket from "./ScalableOrderTicket";
+import StrategyBacktester from "./StrategyBacktester";
 import BullBearDebate from "./BullBearDebate";
 import DCFValuationModel from "./DCFValuationModel";
 import InsiderSuperinvestorRadar from "./InsiderSuperinvestorRadar";
@@ -1040,6 +1041,7 @@ export default function AnalysisResult({
                 portfolios={portfolios}
                 onAddToPortfolio={onAddHolding}
               />
+              <StrategyBacktester ticker={data.ticker} />
             </>
           )}
 

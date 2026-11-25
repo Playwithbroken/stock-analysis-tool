@@ -2117,6 +2117,7 @@ export default function PortfolioView({
                                   shares: Number(holding.shares) || 0,
                                   buyPrice: holding.buy_price,
                                   currentPrice: holding.current_price,
+                                  purchaseDate: holding.purchase_date,
                                 })
                               }
                               className="rounded-xl border border-amber-500/25 bg-amber-500/10 px-3 py-2 text-[11px] font-extrabold uppercase tracking-[0.14em] text-amber-800 transition-colors hover:bg-amber-500/20 dark:text-amber-300"
@@ -2312,6 +2313,7 @@ export default function PortfolioView({
                                       shares: Number(holding.shares) || 0,
                                       buyPrice: holding.buy_price,
                                       currentPrice: holding.current_price,
+                                      purchaseDate: holding.purchase_date,
                                     })
                                   }
                                   className="rounded-xl border border-amber-500/25 bg-amber-500/10 px-3 py-2 text-[11px] font-extrabold uppercase tracking-[0.14em] text-amber-800 transition-colors hover:bg-amber-500/20 dark:text-amber-300"
@@ -2585,14 +2587,25 @@ export default function PortfolioView({
 
       <PortfolioSellModal
         isOpen={Boolean(sellModalHolding)}
+        portfolioId={currentPortfolio?.id || "default"}
         holding={sellModalHolding}
         onClose={() => setSellModalHolding(null)}
-        onExecuteSale={(ticker, remainingShares, summary) => {
+        onAddTrancheSync={(ticker, totalShares, weightedAvgUsd) => {
+          if (!currentPortfolio) return;
+          onUpdateHolding(currentPortfolio.id, ticker, {
+            shares: totalShares,
+            buyPrice: Number(weightedAvgUsd.toFixed(4)),
+          });
+        }}
+        onExecuteSale={(ticker, remainingShares, summary, newWeightedBuyPriceUsd) => {
           if (!currentPortfolio) return;
           if (remainingShares <= 0) {
             onRemoveHolding(currentPortfolio.id, ticker);
           } else {
-            onUpdateHolding(currentPortfolio.id, ticker, { shares: remainingShares });
+            onUpdateHolding(currentPortfolio.id, ticker, {
+              shares: remainingShares,
+              ...(newWeightedBuyPriceUsd != null ? { buyPrice: newWeightedBuyPriceUsd } : {}),
+            });
           }
           setHoldingEditNotice({ type: "success", message: summary });
         }}

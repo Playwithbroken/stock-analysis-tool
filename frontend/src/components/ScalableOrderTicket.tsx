@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
   Check,
@@ -8,10 +8,12 @@ import {
   ExternalLink,
   Lock,
   Plus,
+  Send,
   ShieldCheck,
   XCircle,
 } from "lucide-react";
 import { useCurrency } from "../context/CurrencyContext";
+import { addManualFifoLot } from "../lib/fifoTaxLots";
 
 interface ScalableOrderTicketProps {
   ticker: string;
@@ -161,7 +163,40 @@ export default function ScalableOrderTicket({
   const [copied, setCopied] = useState(false);
   const [addedToPortfolio, setAddedToPortfolio] = useState(false);
   const [addingPortfolio, setAddingPortfolio] = useState(false);
+  const [quoteSpread, setQuoteSpread] = useState<{
+    bid?: number | null;
+    ask?: number | null;
+    spread_bps?: number | null;
+    currency?: string;
+    source?: string;
+    is_realtime_stream?: boolean;
+    alpaca_broker_configured?: boolean;
+  } | null>(null);
+  const [apiOrderBusy, setApiOrderBusy] = useState(false);
+  const [apiOrderFeedback, setApiOrderFeedback] = useState<string | null>(null);
   const [dailyGuard, setDailyGuard] = useState<DailyGuardState>(() => loadDailyGuard());
+
+  useEffect(() => {
+    if (!ticker) return;
+    let active = true;
+    const loadSpread = async () => {
+      try {
+        const res = await fetch(`/api/market/quote-spread/${encodeURIComponent(ticker)}`);
+        if (res.ok) {
+          const json = await res.json();
+          if (active) setQuoteSpread(json);
+        }
+      } catch {
+        // ignore
+      }
+    };
+    void loadSpread();
+    const timer = window.setInterval(loadSpread, 15000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [ticker]);
 
   const saveGuard = (next: DailyGuardState) => {
     setDailyGuard(next);
@@ -310,10 +345,18 @@ export default function ScalableOrderTicket({
       const targetPortfolio =
         portfolios.find((p) => p.id === "scalable-capital-read-only") || portfolios[0];
       const today = new Date().toISOString().slice(0, 10);
+      const buyPxUsd = currentPriceUsd ? Number(Number(currentPriceUsd).toFixed(4)) : 0;
+      if (buyPxUsd > 0) {
+        addManualFifoLot(targetPortfolio.id, ticker.toUpperCase(), {
+          shares: calc.shares,
+          buyPriceUsd: buyPxUsd,
+          purchaseDate: today,
+        });
+      }
       await onAddToPortfolio(targetPortfolio.id, {
         ticker: ticker.toUpperCase(),
         shares: calc.shares,
-        buyPrice: currentPriceUsd ? Number(Number(currentPriceUsd).toFixed(4)) : undefined,
+        buyPrice: buyPxUsd || undefined,
         purchaseDate: today,
       });
       setAddedToPortfolio(true);
@@ -321,6 +364,49 @@ export default function ScalableOrderTicket({
       // ignore
     } finally {
       setAddingPortfolio(false);
+    }
+  };
+
+  const submitApiBrokerOrder = async () => {
+    if (apiOrderBusy) return;
+    if (!quoteSpread?.alpaca_broker_configured) {
+      setApiOrderFeedback(
+        "API-Broker bereit: Hinterlege ALPACA_PAPER_API_KEY & ALPACA_PAPER_API_SECRET in .env für direkte 1-Klick-Server-Orders.",
+      );
+      return;
+    }
+    setApiOrderBusy(true);
+    setApiOrderFeedback(null);
+    try {
+      const clientOrderId = `bf-${ticker.toLowerCase()}-${Date.now()}`;
+      const rawLimit = Number(currentPriceUsd || calc.limitEntry);
+      const res = await fetch("/api/trading/broker-paper/orders", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          client_order_id: clientOrderId,
+          symbol: ticker.toUpperCase(),
+          asset_class: "equity",
+          quantity: calc.shares,
+          side: direction === "LONG" ? "buy" : "sell",
+          order_type: "limit",
+          time_in_force: "day",
+          limit_price: Number(rawLimit.toFixed(2)),
+          extended_hours: false,
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (res.ok) {
+        setApiOrderFeedback(
+          `API-Order übermittelt: ${direction} ${calc.shares} ${ticker} @ Limit ${rawLimit.toFixed(2)} (ID: ${clientOrderId}).`,
+        );
+      } else {
+        setApiOrderFeedback(`API-Gate: ${json?.detail || "Order wurde vom Safety-Gate gestoppt."}`);
+      }
+    } catch {
+      setApiOrderFeedback("Netzwerkfehler bei API-Order.");
+    } finally {
+      setApiOrderBusy(false);
     }
   };
 
@@ -346,6 +432,19 @@ export default function ScalableOrderTicket({
               <Clock size={11} />
               {marketWindow.label}
             </span>
+            {quoteSpread?.bid && quoteSpread?.ask ? (
+              <span
+                className={`rounded-full border px-2.5 py-0.5 font-mono text-[10px] font-bold ${
+                  (quoteSpread.spread_bps || 0) > 35
+                    ? "border-rose-500/30 bg-rose-500/10 text-rose-700 dark:text-rose-300"
+                    : "border-black/10 bg-white/80 text-slate-700 dark:border-white/15 dark:bg-white/10 dark:text-slate-200"
+                }`}
+                title={`Quelle: ${quoteSpread.source || "Quote"}`}
+              >
+                Bid {convert(quoteSpread.bid, quoteSpread.currency || sourceCurrency).toFixed(2)} · Ask{" "}
+                {convert(quoteSpread.ask, quoteSpread.currency || sourceCurrency).toFixed(2)} ({quoteSpread.spread_bps?.toFixed(1)} bps)
+              </span>
+            ) : null}
           </div>
           <h3 className="mt-2 text-lg font-black text-slate-900 dark:text-white sm:text-xl">
             Order-Ticket &amp; 5-Punkte-Anti-Dummheits-Check ({ticker})
@@ -402,8 +501,24 @@ export default function ScalableOrderTicket({
               {addedToPortfolio ? "Im Portfolio" : addingPortfolio ? "Speichert..." : "Ins Portfolio"}
             </button>
           ) : null}
+          <button
+            type="button"
+            disabled={apiOrderBusy}
+            onClick={() => void submitApiBrokerOrder()}
+            className="inline-flex h-8 items-center gap-1.5 rounded-xl border border-indigo-500/30 bg-indigo-500/10 px-3 text-xs font-bold text-indigo-800 hover:bg-indigo-500/20 disabled:opacity-50 dark:text-indigo-300"
+            title="Direkte Server-Order über offizielle Alpaca Broker-API"
+          >
+            <Send size={12} />
+            {apiOrderBusy ? "Sendet..." : "API-Order"}
+          </button>
         </div>
       </div>
+
+      {apiOrderFeedback ? (
+        <div className="mt-3 rounded-xl border border-indigo-500/25 bg-indigo-500/10 px-3.5 py-2 text-xs font-semibold text-indigo-900 dark:text-indigo-200">
+          {apiOrderFeedback}
+        </div>
+      ) : null}
 
       {/* Daily Loss Guard Banner if locked */}
       {isDailyLocked ? (

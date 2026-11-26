@@ -22,7 +22,7 @@ import {
   stripDisplayEmojis,
 } from "./lib/displayText";
 import { getBriefLoadState, guardBriefForDecisions, isBriefDecisionCurrent } from "./lib/briefSafety";
-import { Activity, ArrowDownRight, ArrowUpRight, Bell, Bot, Download, LockKeyhole, Moon, Search, Smartphone, Sun } from "lucide-react";
+import { Activity, ArrowDownRight, ArrowUpRight, Bell, Bot, Download, LockKeyhole, Moon, Search, Smartphone, Sun, X, Zap } from "lucide-react";
 import useInstallPrompt from "./hooks/useInstallPrompt";
 import useAccessibleDialog from "./hooks/useAccessibleDialog";
 
@@ -687,6 +687,7 @@ function AppContent() {
     connected: headerRealtimeConnected,
     connectionState: headerConnectionState,
     transportMode: headerTransportMode,
+    liveAlerts: wsLiveAlerts,
   } = useRealtimeFeed(favoriteSymbols, auth.authenticated);
   const portfolioSnapshotForChat = useMemo(() => {
     const holdings = safePortfolios.flatMap((portfolio) =>
@@ -761,9 +762,87 @@ function AppContent() {
 
   const [liveWebAlerts, setLiveWebAlerts] = useState<any[]>([]);
   const [dismissedAlertIds, setDismissedAlertIds] = useState<string[]>([]);
+  const [bootstrapActiveTrades, setBootstrapActiveTrades] = useState<any[]>([]);
+  const [bootstrapRsLeaders, setBootstrapRsLeaders] = useState<any[]>([]);
+  const [bootstrapSuitabilityMap, setBootstrapSuitabilityMap] = useState<Record<string, any>>({});
+  const prefetchedTickersRef = useRef<Set<string>>(new Set());
   const [browserPushPermission, setBrowserPushPermission] = useState<string>(() =>
     typeof window !== "undefined" && "Notification" in window ? Notification.permission : "unsupported",
   );
+
+  useEffect(() => {
+    if (Array.isArray(wsLiveAlerts) && wsLiveAlerts.length > 0) {
+      setLiveWebAlerts((prev) => {
+        const merged = [...wsLiveAlerts, ...prev];
+        return merged.filter((item, index, arr) => item?.id && arr.findIndex((x) => x?.id === item.id) === index).slice(0, 12);
+      });
+    }
+  }, [wsLiveAlerts]);
+
+  // Instant Dashboard Bootstrap: hydrates cached brief, scoreboard, trading_edge, learning, active_trades, RS, and suitability in 1 call
+  useEffect(() => {
+    if (!auth.authenticated) return;
+    let cancelled = false;
+    fetch("/api/dashboard/bootstrap?fast=true")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((boot) => {
+        if (cancelled || !boot) return;
+        if (boot.brief) {
+          setGlobalBrief((prev: any) => prev || boot.brief);
+          setGlobalBriefStatus((prev) => (prev === "loading" ? "ready" : prev));
+          if (boot.brief.regions) {
+            setRegionalSnapshot((prev: any) => prev || { regions: boot.brief.regions, macro: boot.brief.macro });
+          }
+        }
+        if (boot.scoreboard) {
+          setSignalScoreContext((prev: any) => prev || boot.scoreboard);
+        }
+        if (boot.trading_edge) {
+          setTradingEdge((prev: any) => prev || boot.trading_edge);
+          setTradingEdgeLoading(false);
+        }
+        if (boot.learning) {
+          setLearningContext((prev: any) => prev || boot.learning);
+        }
+        if (Array.isArray(boot.active_trades?.trades)) {
+          setBootstrapActiveTrades(boot.active_trades.trades);
+        }
+        if (Array.isArray(boot.relative_strength?.leaders)) {
+          setBootstrapRsLeaders(boot.relative_strength.leaders);
+        }
+        if (boot.suitability_map && typeof boot.suitability_map === "object") {
+          setBootstrapSuitabilityMap(boot.suitability_map);
+        }
+        if (Array.isArray(boot.live_alerts) && boot.live_alerts.length > 0) {
+          setLiveWebAlerts((prev) => (prev.length > 0 ? prev : boot.live_alerts));
+        }
+      })
+      .catch(() => {
+        // fallback to normal individual loaders
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [auth.authenticated]);
+
+  const prefetchTickerDossier = (rawTicker: string) => {
+    const normalized = normalizeTickerInput(rawTicker);
+    if (!normalized || prefetchedTickersRef.current.has(normalized)) return;
+    if (getCachedAnalysis(normalized)) {
+      prefetchedTickersRef.current.add(normalized);
+      return;
+    }
+    prefetchedTickersRef.current.add(normalized);
+    void fetch(`/api/history/${encodeURIComponent(normalized)}?period=6mo&interval=1d`).catch(() => undefined);
+    void fetch(`/api/analyze/${encodeURIComponent(normalized)}?fast=true`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data && data.ticker && !getCachedAnalysis(normalized)) {
+          cacheAnalysis(normalized, data as AnalysisData);
+        }
+      })
+      .catch(() => undefined);
+  };
 
   const requestBrowserPushPermission = async () => {
     if (typeof window === "undefined" || !("Notification" in window)) return;
@@ -1311,8 +1390,27 @@ function AppContent() {
       const cached = forceRefresh ? null : getCachedAnalysis(searchTicker);
       if (cached) {
         setAnalysis(cached);
+        setLoading(false);
+        setPendingAnalysisTicker("");
         return;
       }
+
+      // Fast-First Turbo Dossier (<1.5s): render core analysis immediately, then enrich with full dossier
+      try {
+        const fastData = await fetchJsonWithRetry<any>(
+          `/api/analyze/${encodeURIComponent(searchTicker)}?fast=true`,
+          { signal: controller.signal },
+          { retries: 0, retryDelayMs: 250, timeoutMs: 12000 },
+        );
+        if (!controller.signal.aborted && searchRequestIdRef.current === requestId && fastData?.ticker) {
+          setAnalysis(fastData);
+          setLoading(false);
+          setPendingAnalysisTicker("");
+        }
+      } catch {
+        // continue to full analysis fetch
+      }
+
       const data = await fetchJsonWithRetry<any>(
         `/api/analyze/${encodeURIComponent(searchTicker)}`,
         { signal: controller.signal },
@@ -1324,11 +1422,16 @@ function AppContent() {
     } catch (err) {
       if (controller.signal.aborted || searchRequestIdRef.current !== requestId) return;
       const message = err instanceof Error ? err.message : "An error occurred";
-      if (message.toLowerCase().includes("timeout")) {
-        setError(`Die Analyse für ${searchTicker} dauert zu lange. Bitte erneut starten oder den Ticker direkt eingeben.`);
-      } else {
-        setError(`Die Analyse für ${searchTicker} konnte nicht geladen werden. ${message}`);
-      }
+      setAnalysis((prev) => {
+        if (!prev) {
+          if (message.toLowerCase().includes("timeout")) {
+            setError(`Die Analyse für ${searchTicker} dauert zu lange. Bitte erneut starten oder den Ticker direkt eingeben.`);
+          } else {
+            setError(`Die Analyse für ${searchTicker} konnte nicht geladen werden. ${message}`);
+          }
+        }
+        return prev;
+      });
     } finally {
       if (!controller.signal.aborted && searchRequestIdRef.current === requestId) {
         setLoading(false);
@@ -1586,7 +1689,7 @@ function AppContent() {
   return (
     <div className="min-h-screen pb-20 text-[var(--text-primary)] md:pb-8">
       <a href="#main-content" className="skip-link">Zum Hauptinhalt springen</a>
-      <header className="sticky top-0 z-50 header-gradient pointer-events-none">
+      <header className="sticky top-0 z-50 header-gradient pointer-events-none bg-transparent">
         <div className="mobile-topbar-shell px-3 pb-2 pt-[calc(0.55rem+env(safe-area-inset-top))] xl:hidden">
           <div className="mobile-topbar pointer-events-auto flex h-[54px] items-center justify-between gap-2 rounded-[1.15rem] px-2.5">
             <div className="flex min-w-0 items-center gap-2.5">
@@ -1690,16 +1793,16 @@ function AppContent() {
                 </div>
               </div>
 
-              <div className="hidden justify-self-center items-center gap-1 rounded-[0.9rem] bg-[var(--bg-elevated)] p-1 ring-1 ring-[var(--line-subtle)] lg:flex">
+              <div className="hidden justify-self-center items-center gap-1 rounded-full bg-[#f5f5f7] p-1 ring-1 ring-black/6 dark:bg-white/10 dark:ring-white/10 lg:flex">
                 {NAV_ITEMS.map((item) => (
                   <button
                     key={item.id}
                     onClick={() => selectTab(item.id)}
                     aria-current={activeTab === item.id ? "page" : undefined}
-                    className={`rounded-[0.75rem] px-2.5 py-1.5 text-xs font-bold transition-all ${
+                    className={`rounded-full px-3 py-1.5 text-xs font-semibold tracking-tight transition-all ${
                       activeTab === item.id
-                        ? "bg-[#101114] text-white shadow-[0_10px_30px_rgba(17,24,39,0.18)] dark:bg-white dark:text-black dark:shadow-[0_10px_30px_rgba(255,255,255,0.12)]"
-                        : "text-slate-600 hover:bg-black/[0.04] hover:text-slate-900 dark:text-slate-400 dark:hover:bg-white/10 dark:hover:text-white"
+                        ? "bg-[#1d1d1f] text-white font-semibold shadow-2xs dark:bg-white dark:text-[#1d1d1f]"
+                        : "text-[#6e6e73] hover:text-[#1d1d1f] dark:text-slate-400 dark:hover:text-white"
                     }`}
                   >
                     {item.label}
@@ -1931,33 +2034,34 @@ function AppContent() {
             <div className="mb-4 space-y-2">
               {topAlert ? (
                 <div
-                  className={`flex flex-wrap items-center justify-between gap-3 rounded-2xl border px-4 py-3 shadow-sm ${
+                  className={`flex flex-wrap items-center justify-between gap-3 rounded-2xl border px-4 py-3 shadow-xs ${
                     isShort
-                      ? "border-rose-500/40 bg-rose-500/[0.08] text-slate-900 dark:border-rose-500/35 dark:bg-rose-950/30 dark:text-white"
+                      ? "border-rose-500/25 bg-white text-[#1d1d1f] dark:border-rose-500/35 dark:bg-rose-950/25 dark:text-white"
                       : isLong
-                        ? "border-emerald-500/40 bg-emerald-500/[0.08] text-slate-900 dark:border-emerald-500/35 dark:bg-emerald-950/30 dark:text-white"
-                        : "border-indigo-500/30 bg-indigo-500/[0.06] text-slate-900 dark:border-indigo-500/30 dark:bg-indigo-950/25 dark:text-white"
+                        ? "border-emerald-500/25 bg-white text-[#1d1d1f] dark:border-emerald-500/35 dark:bg-emerald-950/25 dark:text-white"
+                        : "border-black/8 bg-white text-[#1d1d1f] dark:border-white/12 dark:bg-white/5 dark:text-white"
                   }`}
                 >
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
                       <span
-                        className={`rounded-md px-2 py-0.5 text-[10px] font-black uppercase tracking-wider text-white ${
-                          isShort ? "bg-rose-600" : isLong ? "bg-emerald-600" : "bg-indigo-600"
+                        className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-white ${
+                          isShort ? "bg-rose-600" : isLong ? "bg-emerald-600" : "bg-[#0071e3]"
                         }`}
                       >
+                        {isShort ? <ArrowDownRight size={11} strokeWidth={2.2} /> : isLong ? <ArrowUpRight size={11} strokeWidth={2.2} /> : <Zap size={11} strokeWidth={2.2} />}
                         {isShort ? "LIVE SHORT-SIGNAL" : isLong ? "LIVE LONG-SIGNAL" : "LIVE PUSH-SIGNAL"}
                       </span>
-                      <span className="text-xs font-extrabold">{formatAlertText(topAlert.title)}</span>
+                      <span className="text-xs font-semibold">{formatAlertText(topAlert.title)}</span>
                       {typeof topAlert.reaction_pct === "number" && Math.abs(topAlert.reaction_pct) >= 0.2 ? (
-                        <span className={`text-xs font-black ${topAlert.reaction_pct >= 0 ? "text-emerald-600 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400"}`}>
+                        <span className={`text-xs font-semibold ${topAlert.reaction_pct >= 0 ? "text-emerald-600 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400"}`}>
                           ({topAlert.reaction_pct >= 0 ? "+" : ""}{topAlert.reaction_pct.toFixed(2)}% Live)
                         </span>
                       ) : null}
                     </div>
-                    <p className="mt-1 line-clamp-2 text-xs text-slate-700 dark:text-slate-200">{formatAlertText(topAlert.message)}</p>
+                    <p className="mt-1 line-clamp-2 text-xs text-[#6e6e73] dark:text-slate-200">{formatAlertText(topAlert.message)}</p>
                     {topAlert.entry_trigger ? (
-                      <div className="mt-1 flex flex-wrap items-center gap-3 text-[11px] font-bold">
+                      <div className="mt-1 flex flex-wrap items-center gap-3 text-[11px] font-semibold text-[#1d1d1f] dark:text-slate-200">
                         <span>Trigger: {formatAlertText(topAlert.entry_trigger)}</span>
                         {typeof topAlert.stop_loss === "number" ? <span>Stop: {formatPrice(topAlert.stop_loss, undefined, "USD")}</span> : null}
                         {typeof topAlert.target_1 === "number" ? <span>Ziel 1: {formatPrice(topAlert.target_1, undefined, "USD")}</span> : null}
@@ -1969,9 +2073,9 @@ function AppContent() {
                       <button
                         type="button"
                         onClick={requestBrowserPushPermission}
-                        className="rounded-xl border border-black/15 bg-white/80 px-3 py-1.5 text-[11px] font-extrabold text-slate-800 hover:bg-white dark:border-white/15 dark:bg-white/10 dark:text-white"
+                        className="inline-flex items-center gap-1.5 rounded-full border border-black/10 bg-[#f5f5f7] px-3 py-1.5 text-[11px] font-medium text-[#1d1d1f] transition hover:bg-[#e8e8ed] dark:border-white/15 dark:bg-white/10 dark:text-white"
                       >
-                        Browser-Push aktivieren
+                        <Bell size={12} strokeWidth={1.9} className="text-[#0071e3]" /> Browser-Push aktivieren
                       </button>
                     ) : null}
                     {extractedAlertTickers.map((sym) => (
@@ -1982,7 +2086,7 @@ function AppContent() {
                           setActiveTab("analyze");
                           handleSearch(sym);
                         }}
-                        className="rounded-xl border border-slate-300/80 bg-slate-900 px-3 py-1.5 text-[11px] font-semibold text-white transition-colors hover:bg-black dark:border-white/15 dark:bg-white/10 dark:text-slate-100 dark:hover:bg-white/20"
+                        className="rounded-full bg-[#0071e3] px-3.5 py-1.5 text-[11px] font-medium text-white transition hover:bg-[#0077ed]"
                       >
                         {sym} öffnen ↗
                       </button>
@@ -1990,24 +2094,27 @@ function AppContent() {
                     <button
                       type="button"
                       onClick={() => setDismissedAlertIds((prev) => [...prev, String(topAlert.id)])}
-                      className="rounded-lg px-2 py-1 text-xs font-bold opacity-60 hover:opacity-100"
+                      className="rounded-full p-1.5 text-[#86868b] transition hover:bg-black/5 hover:text-[#1d1d1f] dark:hover:bg-white/10 dark:hover:text-white"
                       title="Ausblenden"
                     >
-                      ✕
+                      <X size={14} strokeWidth={1.9} />
                     </button>
                   </div>
                 </div>
               ) : browserPushPermission === "default" ? (
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-indigo-500/25 bg-indigo-500/[0.05] px-4 py-2.5 text-xs">
-                  <span className="font-semibold text-slate-700 dark:text-slate-200">
-                    Echtzeit-Alerts laufen über <strong>Telegram</strong> + <strong>Live Website-Push</strong> (E-Mail deaktiviert). Aktiviere Browser-Push für sofortige Popups bei offenen Tabs:
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-black/8 bg-white px-4 py-2.5 text-xs shadow-2xs dark:border-white/10 dark:bg-white/5">
+                  <span className="inline-flex items-center gap-2 font-normal text-[#6e6e73] dark:text-slate-300">
+                    <Zap size={13.5} strokeWidth={1.9} className="shrink-0 text-[#0071e3]" />
+                    <span>
+                      Echtzeit-Alerts laufen über <strong className="font-semibold text-[#1d1d1f] dark:text-white">Telegram</strong> + <strong className="font-semibold text-[#1d1d1f] dark:text-white">Live Website-Push</strong>. Aktiviere Browser-Push für sofortige Popups bei offenen Tabs:
+                    </span>
                   </span>
                   <button
                     type="button"
                     onClick={requestBrowserPushPermission}
-                    className="rounded-xl bg-indigo-600 px-3 py-1.5 text-[11px] font-extrabold text-white hover:bg-indigo-700"
+                    className="inline-flex items-center gap-1.5 rounded-full bg-[#0071e3] px-3.5 py-1.5 text-[11px] font-medium text-white transition hover:bg-[#0077ed]"
                   >
-                    Browser-Push jetzt erlauben
+                    <Bell size={12} strokeWidth={1.9} /> Browser-Push erlauben
                   </button>
                 </div>
               ) : null}
@@ -2059,6 +2166,10 @@ function AppContent() {
                   globalBrief={decisionBrief}
                   portfolios={portfolios}
                   quotes={headerQuotes}
+                  bootstrapActiveTrades={bootstrapActiveTrades}
+                  bootstrapRsLeaders={bootstrapRsLeaders}
+                  bootstrapSuitabilityMap={bootstrapSuitabilityMap}
+                  onPrefetchTicker={prefetchTickerDossier}
                   loading={
                     globalBriefStatus === "loading" ||
                     tradingEdgeLoading ||
@@ -2517,17 +2628,17 @@ function AppContent() {
         )}
       </main>
 
-      <nav aria-label="Hauptnavigation" className="mobile-tabbar fixed inset-x-2 z-50 mx-auto w-auto max-w-md rounded-[1.35rem] p-1.5 xl:hidden">
+      <nav aria-label="Hauptnavigation" className="mobile-tabbar fixed inset-x-2 z-50 mx-auto w-auto max-w-md rounded-[1.35rem] p-1.5 lg:hidden">
         <div className="grid grid-cols-4 gap-1">
           {NAV_ITEMS.map((item) => (
             <button
               key={item.id}
               onClick={() => selectTab(item.id)}
               aria-current={activeTab === item.id ? "page" : undefined}
-              className={`mobile-tabbar-button rounded-[0.95rem] px-1.5 py-2.5 text-center text-[9px] font-extrabold uppercase tracking-[0.12em] transition-all ${
+              className={`mobile-tabbar-button rounded-[0.95rem] px-1.5 py-2.5 text-center text-[10px] font-semibold uppercase tracking-[0.1em] transition-all ${
                 activeTab === item.id
-                  ? "bg-[#101114] text-white dark:bg-white dark:text-black"
-                  : "text-slate-500 hover:bg-black/[0.04] dark:text-slate-400 dark:hover:bg-white/10 dark:hover:text-white"
+                  ? "bg-[#0071e3] text-white shadow-2xs"
+                  : "text-[#1d1d1f] hover:bg-black/[0.05] dark:text-[#d2d2d7] dark:hover:bg-white/10 dark:hover:text-white"
               }`}
             >
               {item.short}

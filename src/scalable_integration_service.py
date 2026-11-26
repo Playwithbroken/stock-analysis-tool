@@ -22,10 +22,59 @@ import shutil
 import sqlite3
 import subprocess
 import threading
-from typing import Any, Callable, Dict, Iterable, List, Optional
+import time
+from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 import uuid
 
 from src.storage import DB_PATH
+
+
+_FX_CACHE: Dict[Tuple[str, str], Tuple[float, float]] = {}
+_FX_CACHE_LOCK = threading.Lock()
+_FX_FALLBACK_PER_EUR: Dict[str, float] = {
+    "EUR": 1.0,
+    "DKK": 7.46,
+    "USD": 1.10,
+    "CHF": 0.94,
+    "GBP": 0.85,
+    "SEK": 11.40,
+    "NOK": 11.65,
+    "JPY": 162.50,
+    "CAD": 1.50,
+    "AUD": 1.66,
+}
+
+
+def _get_fx_rate(from_currency: str, to_currency: str) -> float:
+    """Return live FX conversion multiplier from_currency -> to_currency with 10-min cache."""
+    src = str(from_currency or "EUR").strip().upper()
+    dst = str(to_currency or "EUR").strip().upper()
+    if src == dst:
+        return 1.0
+    now = time.time()
+    with _FX_CACHE_LOCK:
+        cached = _FX_CACHE.get((src, dst))
+        if cached and (now - cached[1]) < 600:
+            return cached[0]
+    rate: Optional[float] = None
+    try:
+        import yfinance as yf
+
+        val = yf.Ticker(f"{src}{dst}=X").fast_info.get("lastPrice")
+        if val and float(val) > 0:
+            rate = float(val)
+    except Exception:
+        rate = None
+    if rate is None:
+        src_per_eur = _FX_FALLBACK_PER_EUR.get(src)
+        dst_per_eur = _FX_FALLBACK_PER_EUR.get(dst)
+        if src_per_eur and dst_per_eur:
+            rate = dst_per_eur / src_per_eur
+        else:
+            rate = 1.0
+    with _FX_CACHE_LOCK:
+        _FX_CACHE[(src, dst)] = (rate, now)
+    return rate
 
 
 SCALABLE_PORTFOLIO_ID = "scalable-capital-read-only"
@@ -737,12 +786,55 @@ class ScalableIntegrationService:
                 }
             )
         decisive = counts["aligned"] + counts["contrary"]
+        alignment_pct = round(counts["aligned"] / decisive * 100, 1) if decisive else None
+        aligned_tickers: List[str] = []
+        contrary_tickers: List[str] = []
+        for s in samples:
+            t = str(s.get("ticker") or "")
+            if not t:
+                continue
+            if s.get("result") == "aligned" and t not in aligned_tickers:
+                aligned_tickers.append(t)
+            elif s.get("result") == "contrary" and t not in contrary_tickers:
+                contrary_tickers.append(t)
+
+        if decisive == 0:
+            dominant_style = "Noch keine zugeordneten Trades"
+            summary_de = (
+                f"{len(transactions)} Broker-Transaktionen erfasst. Sobald neue Käufe/Verkäufe auf "
+                "Signale folgen, lernt Broker Freund automatisch deinen Entscheidungsstil."
+            )
+        elif alignment_pct is not None and alignment_pct >= 60:
+            dominant_style = "Signal-Treu"
+            summary_de = (
+                f"In {alignment_pct:.0f}% von {decisive} Entscheidungen folgst du den KI-Signalen "
+                f"(u. a. {', '.join(aligned_tickers[:3]) or '–'})."
+            )
+        elif alignment_pct is not None and alignment_pct <= 40:
+            dominant_style = "Konträr / Dip-Käufer"
+            summary_de = (
+                f"In {100 - alignment_pct:.0f}% der Fälle handelst du bewusst antizyklisch gegen die Signale "
+                f"(u. a. {', '.join(contrary_tickers[:3]) or '–'})."
+            )
+        else:
+            dominant_style = "Selektiv / Gemischt"
+            summary_de = (
+                f"Ausgewogenes Verhältnis ({alignment_pct:.0f}% Signal-Treue aus {decisive} "
+                "abgeglichenen Transaktionen)."
+            )
+
         return {
             "status": "ok",
             "counts": {**counts, "decisive": decisive, "total_transactions": len(transactions)},
-            "alignment_rate_pct": round(counts["aligned"] / decisive * 100, 1) if decisive else None,
+            "alignment_rate_pct": alignment_pct,
             "samples": samples[:50],
             "learning_eligible": decisive >= _env_int("SCALABLE_FEEDBACK_MIN_SAMPLES", 20, 5),
+            "learning_insights": {
+                "dominant_style": dominant_style,
+                "summary_de": summary_de,
+                "top_aligned_tickers": aligned_tickers[:5],
+                "top_contrary_tickers": contrary_tickers[:5],
+            },
             "automatic_rule_changes": False,
             "policy": "Nur Messung. Keine automatische Strategie- oder Echtgeldregel wird aus Broker-Transaktionen geändert.",
         }
@@ -938,10 +1030,21 @@ class ScalableIntegrationService:
         conn.commit()
         conn.close()
 
-    def portfolio_analysis(self, *, enrich_market_data: bool = True) -> Dict[str, Any]:
+    def portfolio_analysis(self, *, enrich_market_data: Optional[bool] = None) -> Dict[str, Any]:
         """Build current-value metrics from the reconciled or imported broker snapshot."""
+        from concurrent.futures import ThreadPoolExecutor
+
         snapshot = self.snapshot()
         positions = snapshot.get("positions") or []
+        status_info = snapshot.get("status") or {}
+        if enrich_market_data is None:
+            is_stale = bool(status_info.get("snapshot_stale")) or status_info.get("status") != "ok"
+            has_manual = any(
+                str(r.get("resolution_method") or "") in {"manual_import", "sample_scalable_depot", "live_market_quotes"}
+                for r in positions
+            )
+            enrich_market_data = is_stale or has_manual
+
         if not positions:
             return {
                 "configured": True,
@@ -958,19 +1061,13 @@ class ScalableIntegrationService:
                     "avg_score": 0.0,
                     "sector_allocation": {},
                     "cost_basis_complete": True,
-                    "source": snapshot.get("status", {}).get("source") or "scalable_empty",
-                    "as_of": snapshot.get("status", {}).get("valuation_timestamp_utc") or _utc_now(),
-                    "currency": snapshot.get("status", {}).get("currency") or "EUR",
+                    "source": status_info.get("source") or "scalable_empty",
+                    "as_of": status_info.get("valuation_timestamp_utc") or _utc_now(),
+                    "currency": status_info.get("currency") or "EUR",
                 },
             }
-        holdings: List[Dict[str, Any]] = []
-        total_value = Decimal("0")
-        total_cost = Decimal("0")
-        cost_basis_complete = True
-        scores: List[float] = []
-        sector_weights: Dict[str, float] = {}
 
-        for row in positions:
+        def _enrich_single(row: Dict[str, Any]) -> Dict[str, Any]:
             quantity = _decimal(row.get("quantity"), "quantity") or Decimal("0")
             valuation = _decimal(row.get("valuation"), "valuation") or Decimal("0")
             fifo_price = _decimal(row.get("fifo_price"), "fifo_price", optional=True)
@@ -984,25 +1081,90 @@ class ScalableIntegrationService:
             recommendation = "HOLD"
             sector = "Broker-Snapshot"
             change_1d = None
+            quote_refreshed = False
 
             if enrich_market_data and ticker:
                 try:
                     from src.data_fetcher import DataFetcher
                     from src.analyzer import StockAnalyzer
+
                     fetcher = DataFetcher(ticker)
                     pdata = fetcher.get_price_data()
+                    info = fetcher.info or {}
                     live_p = pdata.get("current_price") if isinstance(pdata, dict) else None
                     if live_p and float(live_p) > 0:
-                        current_price = Decimal(str(round(float(live_p), 4)))
+                        raw_curr = str(
+                            (pdata.get("currency") if isinstance(pdata, dict) else None)
+                            or (info.get("currency") if isinstance(info, dict) else None)
+                            or row.get("valuation_currency")
+                            or "EUR"
+                        ).strip()
+                        price_val = float(live_p)
+                        if raw_curr in {"GBp", "GBX"}:
+                            price_val /= 100.0
+                            raw_curr = "GBP"
+                        target_curr = str(row.get("valuation_currency") or status_info.get("currency") or "EUR").strip().upper()
+                        fx = _get_fx_rate(raw_curr, target_curr)
+                        current_price = Decimal(str(round(price_val * fx, 4)))
                         valuation = current_price * quantity
                         change_1d = float(pdata.get("change_percent") or 0.0)
-                    analyzer = StockAnalyzer(fetcher)
-                    analysis = analyzer.analyze()
-                    score = int(analysis.get("score") or 0)
-                    recommendation = str(analysis.get("recommendation") or "HOLD")
-                    sector = str(analysis.get("sector") or "Broker-Snapshot")
+                        quote_refreshed = True
+                    if isinstance(info, dict) and info.get("sector"):
+                        sector = str(info.get("sector"))
+                    all_data = fetcher.get_all_data()
+                    analyzer = StockAnalyzer(all_data)
+                    rec = analyzer.generate_recommendation()
+                    score = int(rec.get("total_score") or 0)
+                    rec_obj = rec.get("recommendation")
+                    if isinstance(rec_obj, dict):
+                        recommendation = str(rec_obj.get("action") or "HOLD")
+                    elif rec_obj:
+                        recommendation = str(rec_obj)
                 except Exception:
                     pass
+
+            return {
+                "row": row,
+                "ticker": ticker,
+                "quantity": quantity,
+                "valuation": valuation,
+                "fifo_price": fifo_price,
+                "current_price": current_price,
+                "score": score,
+                "recommendation": recommendation,
+                "sector": sector,
+                "change_1d": change_1d,
+                "quote_refreshed": quote_refreshed,
+            }
+
+        if enrich_market_data and len(positions) > 1:
+            with ThreadPoolExecutor(max_workers=min(6, len(positions))) as pool:
+                enriched_rows = list(pool.map(_enrich_single, positions))
+        else:
+            enriched_rows = [_enrich_single(r) for r in positions]
+
+        holdings: List[Dict[str, Any]] = []
+        total_value = Decimal("0")
+        total_cost = Decimal("0")
+        cost_basis_complete = True
+        scores: List[float] = []
+        sector_weights: Dict[str, float] = {}
+        now_iso = _utc_now()
+        any_quote_refreshed = False
+
+        for item in enriched_rows:
+            row = item["row"]
+            ticker = item["ticker"]
+            quantity = item["quantity"]
+            valuation = item["valuation"]
+            fifo_price = item["fifo_price"]
+            current_price = item["current_price"]
+            score = item["score"]
+            recommendation = item["recommendation"]
+            sector = item["sector"]
+            change_1d = item["change_1d"]
+            if item["quote_refreshed"]:
+                any_quote_refreshed = True
 
             if fifo_price is None:
                 cost_basis_complete = False
@@ -1014,8 +1176,7 @@ class ScalableIntegrationService:
             gain_loss_pct = (valuation / cost_basis - Decimal("1")) * Decimal("100") if cost_basis > 0 else Decimal("0")
             total_value += valuation
             total_cost += cost_basis
-            if score > 0:
-                scores.append(float(score))
+            scores.append(float(score))
             pos_val = float(valuation)
             sector_weights[sector] = sector_weights.get(sector, 0.0) + pos_val
 
@@ -1042,10 +1203,53 @@ class ScalableIntegrationService:
                     "recommendation": recommendation,
                     "valuation": "BROKER_SNAPSHOT",
                     "broker_currency": row["valuation_currency"],
-                    "quote_timestamp_utc": row["quote_timestamp_utc"],
-                    "quote_is_outdated": bool(row["quote_is_outdated"]) if row["quote_is_outdated"] is not None else None,
+                    "quote_timestamp_utc": now_iso if item["quote_refreshed"] else row["quote_timestamp_utc"],
+                    "quote_is_outdated": False if item["quote_refreshed"] else (bool(row["quote_is_outdated"]) if row["quote_is_outdated"] is not None else None),
                 }
             )
+
+        # If the snapshot was stale or in error state and we refreshed live quotes, persist the updated valuations & timestamp
+        if enrich_market_data and any_quote_refreshed and (status_info.get("snapshot_stale") or status_info.get("status") != "ok"):
+            try:
+                conn = self._connect()
+                try:
+                    for item in enriched_rows:
+                        if item["quote_refreshed"]:
+                            conn.execute(
+                                """UPDATE scalable_positions
+                                   SET valuation = ?, quote_mid_price = ?, quote_timestamp_utc = ?,
+                                       quote_is_outdated = 0, synced_at = ?
+                                   WHERE isin = ?""",
+                                (
+                                    str(round(item["valuation"], 2)),
+                                    str(round(item["current_price"], 4)),
+                                    now_iso,
+                                    now_iso,
+                                    item["row"]["isin"],
+                                ),
+                            )
+                    details = dict(status_info.get("details") or {})
+                    details["sync_mode"] = "live_market_quotes"
+                    details["last_live_quote_sync_at"] = now_iso
+                    conn.execute(
+                        """UPDATE scalable_sync_state
+                           SET status = 'ok', last_attempt_at = ?, last_success_at = ?,
+                               error_code = NULL, error_message = NULL,
+                               total_value = ?, valuation_timestamp_utc = ?, details_json = ?
+                           WHERE singleton_id = 1""",
+                        (
+                            now_iso,
+                            now_iso,
+                            str(round(total_value, 2)),
+                            now_iso,
+                            json.dumps(details, ensure_ascii=True, separators=(",", ":")),
+                        ),
+                    )
+                    conn.commit()
+                finally:
+                    conn.close()
+            except Exception:
+                pass
 
         gain = total_value - total_cost
         gain_pct = (total_value / total_cost - Decimal("1")) * Decimal("100") if total_cost > 0 else Decimal("0")
@@ -1071,9 +1275,9 @@ class ScalableIntegrationService:
                 "avg_holding_days": None,
                 "sector_allocation": sector_allocation,
                 "cost_basis_complete": cost_basis_complete,
-                "source": snapshot["status"].get("source") or "scalable_reconciled",
-                "as_of": snapshot["status"].get("valuation_timestamp_utc"),
-                "currency": snapshot["status"].get("currency") or "EUR",
+                "source": status_info.get("source") or "scalable_cli_reconciled",
+                "as_of": now_iso if any_quote_refreshed else status_info.get("valuation_timestamp_utc"),
+                "currency": status_info.get("currency") or "EUR",
             },
         }
 
@@ -1338,6 +1542,327 @@ class ScalableIntegrationService:
             "snapshot": snap,
         }
 
+    def upload_cli_session(self, files: List[Dict[str, str]]) -> Dict[str, Any]:
+        """Store uploaded scalable-cli session/key files under XDG dirs, verify with whoami, and sync."""
+        if not self.enabled:
+            raise ScalableIntegrationError(
+                "integration_disabled",
+                "Scalable-Integration ist deaktiviert. Setze SCALABLE_INTEGRATION_ENABLED=true.",
+            )
+        if not files or not isinstance(files, list):
+            raise ScalableIntegrationError(
+                "session_upload_empty",
+                "Keine Session-Dateien übergeben. Bitte mindestens session.json hochladen.",
+            )
+        if len(files) > 10:
+            raise ScalableIntegrationError(
+                "session_upload_too_many",
+                "Maximal 10 Session-Dateien pro Upload erlaubt.",
+            )
+
+        import base64
+
+        safe_name_re = re.compile(r"^[A-Za-z0-9._-]{1,100}$")
+        allowed_exts = {".json", ".toml", ".pem", ".key", ".der", ".p8", ""}
+        parsed_files: List[Tuple[str, bytes]] = []
+        total_bytes = 0
+
+        for item in files:
+            if not isinstance(item, dict):
+                continue
+            raw_name = str(item.get("filename") or "").strip()
+            if not raw_name or "/" in raw_name or "\\" in raw_name or ".." in raw_name:
+                raise ScalableIntegrationError(
+                    "invalid_filename",
+                    f"Ungültiger Dateiname: {raw_name or '(leer)'}",
+                )
+            if not safe_name_re.fullmatch(raw_name):
+                raise ScalableIntegrationError(
+                    "invalid_filename",
+                    f"Dateiname enthält nicht erlaubte Zeichen: {raw_name}",
+                )
+            ext = Path(raw_name).suffix.lower()
+            if ext not in allowed_exts:
+                raise ScalableIntegrationError(
+                    "invalid_file_type",
+                    f"Dateityp {ext} wird nicht unterstützt (erlaubt: .json, .toml, .pem, .key).",
+                )
+            encoding = str(item.get("encoding") or "utf-8").strip().lower()
+            raw_content = item.get("content") or ""
+            if encoding == "base64":
+                try:
+                    data = base64.b64decode(raw_content, validate=True)
+                except Exception as exc:
+                    raise ScalableIntegrationError(
+                        "invalid_file_content",
+                        f"Base64-Inhalt für {raw_name} ist ungültig.",
+                    ) from exc
+            else:
+                data = str(raw_content).encode("utf-8")
+
+            if raw_name.lower().endswith(".json"):
+                try:
+                    json.loads(data.decode("utf-8"))
+                except Exception as exc:
+                    raise ScalableIntegrationError(
+                        "invalid_json",
+                        f"{raw_name} enthält kein gültiges JSON.",
+                    ) from exc
+
+            total_bytes += len(data)
+            if total_bytes > 1024 * 1024:
+                raise ScalableIntegrationError(
+                    "session_upload_too_large",
+                    "Session-Upload darf insgesamt maximal 1 MB groß sein.",
+                )
+            parsed_files.append((raw_name, data))
+
+        if not parsed_files:
+            raise ScalableIntegrationError(
+                "session_upload_empty",
+                "Keine gültigen Session-Dateien gefunden.",
+            )
+
+        xdg_config = Path(os.getenv("XDG_CONFIG_HOME") or (Path.home() / ".config")) / "scalable-cli"
+        xdg_data = Path(os.getenv("XDG_DATA_HOME") or (Path.home() / ".local" / "share")) / "scalable-cli"
+        xdg_state = Path(os.getenv("XDG_STATE_HOME") or (Path.home() / ".local" / "state")) / "scalable-cli"
+        target_dirs = [xdg_config, xdg_data]
+        if os.getenv("XDG_STATE_HOME"):
+            target_dirs.append(xdg_state)
+
+        uploaded_names = {name for name, _ in parsed_files}
+        for d in target_dirs:
+            d.mkdir(parents=True, exist_ok=True)
+            for name, data in parsed_files:
+                dest = d / name
+                dest.write_bytes(data)
+                try:
+                    os.chmod(dest, 0o600)
+                except OSError:
+                    pass
+
+        # Ensure file-based session backend is configured when config.toml wasn't uploaded
+        if "config.toml" not in uploaded_names:
+            cfg_path = xdg_config / "config.toml"
+            existing_cfg = cfg_path.read_text(encoding="utf-8") if cfg_path.exists() else ""
+            if "session_backend" not in existing_cfg:
+                addition = '\n[auth]\nsession_backend = "file"\n'
+                cfg_path.write_text((existing_cfg.rstrip() + addition).lstrip(), encoding="utf-8")
+                try:
+                    os.chmod(cfg_path, 0o600)
+                except OSError:
+                    pass
+
+        # Verify CLI session immediately with whoami, then run full broker sync
+        whoami_payload = self.cli.run("whoami")
+        if self.cli.installed():
+            try:
+                snapshot = self.sync()
+            except ScalableIntegrationError:
+                snapshot = self.snapshot()
+        else:
+            snapshot = self.snapshot()
+
+        return {
+            "status": "ok",
+            "authenticated": True,
+            "whoami": whoami_payload,
+            "stored_files": sorted(uploaded_names),
+            "snapshot": snapshot,
+            "integration_status": self.status(),
+        }
+
+    _login_lock = threading.Lock()
+    _login_state: Dict[str, Any] = {
+        "status": "idle",
+        "verification_url": None,
+        "user_code": None,
+        "output": "",
+        "error": None,
+        "started_at": None,
+        "process": None,
+    }
+
+    @staticmethod
+    def _ensure_file_session_config() -> None:
+        xdg_config = Path(os.getenv("XDG_CONFIG_HOME") or (Path.home() / ".config")) / "scalable-cli"
+        xdg_config.mkdir(parents=True, exist_ok=True)
+        cfg_path = xdg_config / "config.toml"
+        existing_cfg = cfg_path.read_text(encoding="utf-8") if cfg_path.exists() else ""
+        if "session_backend" not in existing_cfg:
+            addition = '\n[auth]\nsession_backend = "file"\nsigning_key_backend = "file"\n'
+            cfg_path.write_text((existing_cfg.rstrip() + addition).lstrip(), encoding="utf-8")
+            try:
+                os.chmod(cfg_path, 0o600)
+            except OSError:
+                pass
+
+    def start_device_login(self) -> Dict[str, Any]:
+        """Start `sc login --local-read-only` on the server and capture OAuth device URL + code."""
+        if not self.enabled:
+            raise ScalableIntegrationError(
+                "integration_disabled",
+                "Scalable-Integration ist deaktiviert. Setze SCALABLE_INTEGRATION_ENABLED=true.",
+            )
+        executable = self.cli.resolved_executable()
+        if not executable:
+            raise ScalableIntegrationError(
+                "cli_not_installed",
+                "Die offizielle Scalable CLI wurde auf dem Server nicht gefunden.",
+            )
+        self.cli.verify_binary(executable)
+        self._ensure_file_session_config()
+
+        with self._login_lock:
+            prev_proc = self._login_state.get("process")
+            if prev_proc is not None and prev_proc.poll() is None:
+                try:
+                    prev_proc.terminate()
+                except OSError:
+                    pass
+            env = os.environ.copy()
+            env["NO_COLOR"] = "1"
+            env["BROWSER"] = "echo"
+            proc = subprocess.Popen(
+                [executable, "login", "--local-read-only"],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                bufsize=1,
+                shell=False,
+                env=env,
+            )
+            self._login_state = {
+                "status": "pending",
+                "verification_url": None,
+                "user_code": None,
+                "output": "",
+                "error": None,
+                "started_at": _utc_now(),
+                "process": proc,
+            }
+
+        url_re = re.compile(r"https://[^\s\]\)\"'>]+")
+        code_re = re.compile(r"\b([A-Z0-9]{4}-[A-Z0-9]{4})\b")
+
+        def _reader() -> None:
+            lines: List[str] = []
+            try:
+                if proc.stdout is not None:
+                    for raw_line in proc.stdout:
+                        line = raw_line.strip()
+                        if not line:
+                            continue
+                        lines.append(line)
+                        url_m = url_re.search(line)
+                        code_m = code_re.search(line)
+                        with self._login_lock:
+                            self._login_state["output"] = "\n".join(lines[-20:])
+                            if url_m and not self._login_state["verification_url"]:
+                                self._login_state["verification_url"] = url_m.group(0)
+                            if code_m and not self._login_state["user_code"]:
+                                self._login_state["user_code"] = code_m.group(1)
+                rc = proc.wait(timeout=300)
+                if rc == 0:
+                    try:
+                        self.cli.run("whoami")
+                        self.sync()
+                    except Exception:
+                        pass
+                    with self._login_lock:
+                        self._login_state["status"] = "connected"
+                else:
+                    with self._login_lock:
+                        self._login_state["status"] = "error"
+                        self._login_state["error"] = (
+                            self._login_state.get("output")
+                            or f"Scalable Login beendet mit Code {rc}."
+                        )
+            except Exception as exc:
+                try:
+                    proc.kill()
+                except OSError:
+                    pass
+                with self._login_lock:
+                    self._login_state["status"] = "error"
+                    self._login_state["error"] = str(exc)
+
+        threading.Thread(target=_reader, daemon=True).start()
+
+        deadline = time.time() + 6.0
+        while time.time() < deadline:
+            snap = self.get_device_login_status()
+            if snap["verification_url"] or snap["status"] in {"connected", "error"}:
+                return snap
+            time.sleep(0.2)
+        return self.get_device_login_status()
+
+    def get_device_login_status(self) -> Dict[str, Any]:
+        with self._login_lock:
+            state = {
+                "status": self._login_state.get("status", "idle"),
+                "verification_url": self._login_state.get("verification_url"),
+                "user_code": self._login_state.get("user_code"),
+                "output": self._login_state.get("output") or "",
+                "error": self._login_state.get("error"),
+                "started_at": self._login_state.get("started_at"),
+            }
+        if state["status"] == "connected":
+            state["integration_status"] = self.status()
+        return state
+
+    def refresh_positions_from_market_data(self, *, cli_error_code: Optional[str] = None) -> Dict[str, Any]:
+        """Refresh valuations and scores for stored Scalable holdings using live market quotes."""
+        now_iso = _utc_now()
+        conn = self._connect()
+        try:
+            # Mark stale temporarily so portfolio_analysis persists refreshed live quotes & timestamps
+            conn.execute(
+                """UPDATE scalable_sync_state
+                   SET valuation_timestamp_utc = NULL
+                   WHERE singleton_id = 1"""
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+        self.portfolio_analysis(enrich_market_data=True)
+
+        conn = self._connect()
+        try:
+            row = conn.execute(
+                "SELECT details_json FROM scalable_sync_state WHERE singleton_id = 1"
+            ).fetchone()
+            details: Dict[str, Any] = {}
+            if row and row["details_json"]:
+                try:
+                    details = json.loads(row["details_json"])
+                except Exception:
+                    details = {}
+            details["sync_mode"] = "live_market_quotes"
+            details["last_live_quote_sync_at"] = now_iso
+            if cli_error_code:
+                details["cli_session_status"] = cli_error_code
+            conn.execute(
+                """UPDATE scalable_sync_state
+                   SET status = 'ok', last_attempt_at = ?, last_success_at = ?,
+                       error_code = NULL, error_message = NULL,
+                       valuation_timestamp_utc = COALESCE(valuation_timestamp_utc, ?),
+                       details_json = ?
+                   WHERE singleton_id = 1""",
+                (
+                    now_iso,
+                    now_iso,
+                    now_iso,
+                    json.dumps(details, ensure_ascii=True, separators=(",", ":")),
+                ),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+        return self.snapshot()
+
     def sync(self) -> Dict[str, Any]:
         if not self.enabled:
             raise ScalableIntegrationError(
@@ -1361,6 +1886,16 @@ class ScalableIntegrationService:
             self._commit_snapshot(positions, overview, attempted_at, payload_hash)
             return self.snapshot()
         except ScalableIntegrationError as exc:
+            if exc.code in {
+                "no_session",
+                "refresh_relogin_required",
+                "cli_not_installed",
+                "cli_unavailable",
+                "cli_timeout",
+            }:
+                existing = self.snapshot()
+                if existing.get("positions"):
+                    return self.refresh_positions_from_market_data(cli_error_code=exc.code)
             self._record_failure(attempted_at, exc)
             raise
         finally:

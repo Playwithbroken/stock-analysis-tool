@@ -1153,12 +1153,14 @@ class PortfolioManager:
         return existing
 
     def get_sent_signal_event_keys(self) -> set[str]:
-        conn = sqlite3.connect(DB_PATH)
-        cursor = conn.cursor()
-        cursor.execute('SELECT event_key FROM sent_signal_events')
-        rows = cursor.fetchall()
-        conn.close()
-        return {row[0] for row in rows}
+        conn = _connect_db()
+        try:
+            cursor = conn.cursor()
+            cursor.execute('SELECT event_key FROM sent_signal_events')
+            rows = cursor.fetchall()
+            return {row[0] for row in rows if row and row[0]}
+        finally:
+            conn.close()
 
     def claim_signal_event_delivery(
         self,
@@ -1307,60 +1309,75 @@ class PortfolioManager:
     def mark_signal_events_sent(self, events: List[Dict[str, Any]]):
         if not events:
             return
-        import json
-        conn = sqlite3.connect(DB_PATH)
-        cursor = conn.cursor()
+        conn = _connect_db()
         inserted_events = []
-        for event in events:
-            metadata = {
-                key: event.get(key)
-                for key in (
-                    "event_type",
-                    "severity",
-                    "impact_score",
-                    "country",
-                    "region",
-                    "affected_assets",
-                    "source_quality",
-                    "source_label",
-                    "source_url",
-                    "trigger",
-                    "invalidation",
+        try:
+            cursor = conn.cursor()
+            for event in events:
+                if not isinstance(event, dict):
+                    continue
+                event_key = str(event.get("event_key") or "").strip()
+                if not event_key:
+                    continue
+                category = str(event.get("category") or "signal").strip() or "signal"
+                title = str(event.get("title") or event.get("line") or event_key)[:500]
+                metadata = {
+                    key: event.get(key)
+                    for key in (
+                        "event_type",
+                        "severity",
+                        "impact_score",
+                        "country",
+                        "region",
+                        "affected_assets",
+                        "source_quality",
+                        "source_label",
+                        "source_url",
+                        "trigger",
+                        "invalidation",
+                    )
+                    if event.get(key) not in (None, "", [], {})
+                }
+                cursor.execute(
+                    'INSERT OR IGNORE INTO sent_signal_events (event_key, category, title, sent_at, metadata_json) VALUES (?, ?, ?, ?, ?)',
+                    (
+                        event_key,
+                        category,
+                        title,
+                        datetime.now().isoformat(),
+                        json.dumps(metadata, ensure_ascii=True, default=str),
+                    )
                 )
-                if event.get(key) not in (None, "", [], {})
-            }
-            cursor.execute(
-                'INSERT OR IGNORE INTO sent_signal_events (event_key, category, title, sent_at, metadata_json) VALUES (?, ?, ?, ?, ?)',
-                (
-                    event['event_key'],
-                    event['category'],
-                    event['title'],
-                    datetime.now().isoformat(),
-                    json.dumps(metadata, ensure_ascii=True, default=str),
-                )
-            )
-            if cursor.rowcount == 1:
-                inserted_events.append((event, metadata))
-        conn.commit()
-        conn.close()
+                if cursor.rowcount == 1:
+                    normalized_event = dict(event)
+                    normalized_event.setdefault("event_key", event_key)
+                    normalized_event.setdefault("category", category)
+                    normalized_event.setdefault("title", title)
+                    inserted_events.append((normalized_event, metadata))
+            conn.commit()
+        finally:
+            conn.close()
         for event, metadata in inserted_events:
-            self.record_decision_audit(
-                event_type="telegram_delivery",
-                subject=str(event.get("event_key") or event.get("title") or "telegram-event"),
-                decision=str(event.get("category") or "notify"),
-                data_as_of=event.get("data_as_of") or event.get("published_at"),
-                source_status=str(event.get("source_quality") or metadata.get("source_quality") or "not_provided"),
-                sources=[
-                    {
-                        "label": event.get("source_label") or metadata.get("source_label"),
-                        "url": event.get("source_url") or metadata.get("source_url"),
-                    }
-                ],
-                model_version=str(event.get("model_version") or event.get("schema_version") or "telegram-event.v1"),
-                rule_version=str(event.get("rule_version") or "telegram-delivery.v1"),
-                user_action="telegram_sent",
-                payload={"title": event.get("title"), "metadata": metadata},
-            )
+            try:
+                self.record_decision_audit(
+                    event_type="telegram_delivery",
+                    subject=str(event.get("event_key") or event.get("title") or "telegram-event"),
+                    decision=str(event.get("category") or "notify"),
+                    data_as_of=event.get("data_as_of") or event.get("published_at"),
+                    source_status=str(event.get("source_quality") or metadata.get("source_quality") or "not_provided"),
+                    sources=[
+                        {
+                            "label": event.get("source_label") or metadata.get("source_label"),
+                            "url": event.get("source_url") or metadata.get("source_url"),
+                        }
+                    ],
+                    model_version=str(event.get("model_version") or event.get("schema_version") or "telegram-event.v1"),
+                    rule_version=str(event.get("rule_version") or "telegram-delivery.v1"),
+                    user_action="telegram_sent",
+                    payload={"title": event.get("title"), "metadata": metadata},
+                )
+            except Exception:
+                pass
 
     def record_decision_audit(
         self,

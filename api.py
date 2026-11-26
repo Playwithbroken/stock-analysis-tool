@@ -2716,19 +2716,88 @@ def _ensure_background_tasks() -> None:
             _session_automation_task = asyncio.create_task(_trading_session_automation_loop())
 
 
+async def _run_deduped_session_daemon_job(
+    *,
+    pm: Any,
+    alert_svc: Any,
+    cfg: Any,
+    event_key: str,
+    category: str,
+    title: str,
+    subject: str,
+    sent_keys: set[str],
+    in_memory_completed_keys: set[str],
+    build_message_coro: Any,
+    should_send_tg: bool,
+) -> bool:
+    """Atomically claim a daily session job key before running/sending so a 5-minute
+    polling window can never emit duplicate Telegram messages."""
+    if event_key in in_memory_completed_keys or event_key in sent_keys:
+        return False
+
+    marker_event: Dict[str, Any] = {
+        "event_key": event_key,
+        "category": category,
+        "title": title,
+    }
+    claim_id: Optional[str] = None
+    has_claim_api = (
+        hasattr(pm, "claim_signal_event_delivery")
+        and hasattr(pm, "complete_signal_event_delivery")
+        and hasattr(pm, "release_signal_event_delivery")
+    )
+    if has_claim_api:
+        claim_id = pm.claim_signal_event_delivery(marker_event, lease_seconds=600)
+        if not claim_id:
+            in_memory_completed_keys.add(event_key)
+            sent_keys.add(event_key)
+            return False
+
+    try:
+        message_line = await build_message_coro()
+        final_event = dict(marker_event)
+        if message_line:
+            final_event["line"] = message_line
+        if message_line and should_send_tg:
+            delivered = alert_svc._send_notifications(cfg, [final_event], subject=subject)
+            if not delivered:
+                raise RuntimeError(f"Telegram delivery did not confirm for {event_key}")
+
+        if claim_id and has_claim_api:
+            completed = pm.complete_signal_event_delivery(final_event, claim_id)
+            if not completed and hasattr(pm, "mark_signal_events_sent"):
+                pm.mark_signal_events_sent([final_event])
+        elif hasattr(pm, "mark_signal_events_sent"):
+            pm.mark_signal_events_sent([final_event])
+
+        if len(in_memory_completed_keys) > 256:
+            in_memory_completed_keys.clear()
+        in_memory_completed_keys.add(event_key)
+        sent_keys.add(event_key)
+        return True
+    except Exception:
+        if claim_id and has_claim_api:
+            try:
+                pm.release_signal_event_delivery(event_key, claim_id)
+            except Exception:
+                pass
+        raise
+
+
 async def _trading_session_automation_loop() -> None:
     """
     Autonomous background trading session daemon:
-    - Runs continuously with 30s sleep interval.
+    - Runs continuously with 60s active / 600s idle sleep interval.
     - Real-time Lifecycle Evaluation (Target 1, Target 2, Trailing Stops).
     - 09:30 CET (Mon-Fri): 15m European ORB Breakout Scanner.
     - 16:00 CET (Mon-Fri): 30m US Wall Street ORB Breakout Scanner.
     - 17:35 CET (Mon-Fri): Automated XETRA Session Close Recap.
     - 22:05 CET (Mon-Fri): Automated US Wall Street Close Recap.
-    - Calendar-day keyed deduplication ensures 0 duplicate messages.
+    - Calendar-day keyed atomic claim + persistent deduplication ensures 0 duplicate messages.
     """
     await asyncio.sleep(5)
     print("Autonomous Trading Session Daemon started.")
+    daemon_completed_keys: set[str] = set()
 
     while True:
         active = is_market_active_hours()
@@ -2749,7 +2818,7 @@ async def _trading_session_automation_loop() -> None:
                 from zoneinfo import ZoneInfo
                 now_berlin = datetime.now(ZoneInfo("Europe/Berlin"))
             except Exception:
-                now_berlin = datetime.now(timezone.utc) + timedelta(hours=2)
+                now_berlin = datetime.now(timezone.utc) + timedelta(hours=1)
 
             weekday = now_berlin.weekday()  # 0=Monday ... 4=Friday
             today_str = now_berlin.strftime("%Y-%m-%d")
@@ -2765,57 +2834,119 @@ async def _trading_session_automation_loop() -> None:
 
                 # A. 09:30 CET: European 15m ORB Scanner
                 eu_key = f"orb_eu_auto_scan:{today_str}"
-                if (hour == 9 and 30 <= minute <= 35) and eu_key not in sent_keys:
-                    orb_svc = get_opening_range_breakout_service()
-                    eu_tickers = ["SAP.DE", "RHM.DE", "ASML.AS", "ALV.DE", "SIE.DE", "BMW.DE", "BAYN.DE"]
-                    scan_res = await asyncio.to_thread(orb_svc.scan_watchlist_orb, eu_tickers, 15)
-                    if scan_res and scan_res.get("breakouts_count", 0) > 0 and has_tg and profile != "silent":
-                        card = orb_svc.format_telegram_orb_scan_summary(scan_res)
-                        event = {"event_key": eu_key, "category": "orb_breakout", "title": "ORB Breakout Scan (15m)", "line": card}
-                        alert_svc._send_notifications(cfg, [event], subject="Broker Freund: 15m ORB Breakouts")
-                    if hasattr(pm, "mark_signal_events_sent"):
-                        pm.mark_signal_events_sent([{"event_key": eu_key}])
-                    print(f"Autonomous European 15m ORB scan executed for {today_str}")
+                if (hour == 9 and 30 <= minute <= 35) and eu_key not in sent_keys and eu_key not in daemon_completed_keys:
+                    async def _build_eu_orb_card() -> Optional[str]:
+                        orb_svc = get_opening_range_breakout_service()
+                        eu_tickers = ["SAP.DE", "RHM.DE", "ASML.AS", "ALV.DE", "SIE.DE", "BMW.DE", "BAYN.DE"]
+                        scan_res = await asyncio.to_thread(orb_svc.scan_watchlist_orb, eu_tickers, 15)
+                        if scan_res and scan_res.get("breakouts_count", 0) > 0:
+                            return orb_svc.format_telegram_orb_scan_summary(scan_res)
+                        return None
+
+                    try:
+                        ran_eu = await _run_deduped_session_daemon_job(
+                            pm=pm,
+                            alert_svc=alert_svc,
+                            cfg=cfg,
+                            event_key=eu_key,
+                            category="orb_breakout",
+                            title="ORB Breakout Scan (15m)",
+                            subject="Broker Freund: 15m ORB Breakouts",
+                            sent_keys=sent_keys,
+                            in_memory_completed_keys=daemon_completed_keys,
+                            build_message_coro=_build_eu_orb_card,
+                            should_send_tg=(has_tg and profile != "silent"),
+                        )
+                        if ran_eu:
+                            print(f"Autonomous European 15m ORB scan executed for {today_str}")
+                    except Exception as eu_err:
+                        print(f"Autonomous European 15m ORB scan warning: {eu_err}")
 
                 # B. 16:00 CET: US 30m ORB Scanner
                 us_key = f"orb_us_auto_scan:{today_str}"
-                if (hour == 16 and 0 <= minute <= 5) and us_key not in sent_keys:
-                    orb_svc = get_opening_range_breakout_service()
-                    us_tickers = ["NVDA", "MSFT", "AAPL", "AMZN", "PLTR", "TSLA", "META", "GOOGL", "AVGO", "GLD"]
-                    scan_res = await asyncio.to_thread(orb_svc.scan_watchlist_orb, us_tickers, 30)
-                    if scan_res and scan_res.get("breakouts_count", 0) > 0 and has_tg and profile != "silent":
-                        card = orb_svc.format_telegram_orb_scan_summary(scan_res)
-                        event = {"event_key": us_key, "category": "orb_breakout", "title": "ORB Breakout Scan (30m)", "line": card}
-                        alert_svc._send_notifications(cfg, [event], subject="Broker Freund: 30m ORB Breakouts")
-                    if hasattr(pm, "mark_signal_events_sent"):
-                        pm.mark_signal_events_sent([{"event_key": us_key}])
-                    print(f"Autonomous US 30m ORB scan executed for {today_str}")
+                if (hour == 16 and 0 <= minute <= 5) and us_key not in sent_keys and us_key not in daemon_completed_keys:
+                    async def _build_us_orb_card() -> Optional[str]:
+                        orb_svc = get_opening_range_breakout_service()
+                        us_tickers = ["NVDA", "MSFT", "AAPL", "AMZN", "PLTR", "TSLA", "META", "GOOGL", "AVGO", "GLD"]
+                        scan_res = await asyncio.to_thread(orb_svc.scan_watchlist_orb, us_tickers, 30)
+                        if scan_res and scan_res.get("breakouts_count", 0) > 0:
+                            return orb_svc.format_telegram_orb_scan_summary(scan_res)
+                        return None
+
+                    try:
+                        ran_us = await _run_deduped_session_daemon_job(
+                            pm=pm,
+                            alert_svc=alert_svc,
+                            cfg=cfg,
+                            event_key=us_key,
+                            category="orb_breakout",
+                            title="ORB Breakout Scan (30m)",
+                            subject="Broker Freund: 30m ORB Breakouts",
+                            sent_keys=sent_keys,
+                            in_memory_completed_keys=daemon_completed_keys,
+                            build_message_coro=_build_us_orb_card,
+                            should_send_tg=(has_tg and profile != "silent"),
+                        )
+                        if ran_us:
+                            print(f"Autonomous US 30m ORB scan executed for {today_str}")
+                    except Exception as us_err:
+                        print(f"Autonomous US 30m ORB scan warning: {us_err}")
 
                 # C. 17:35 CET: XETRA Close Session Recap (only in trade_pro profile to avoid duplicate recaps)
                 xetra_recap_key = f"xetra_close_recap_auto:{today_str}"
-                if (hour == 17 and 35 <= minute <= 40) and xetra_recap_key not in sent_keys:
-                    if profile == "trade_pro":
+                if (hour == 17 and 35 <= minute <= 40) and xetra_recap_key not in sent_keys and xetra_recap_key not in daemon_completed_keys:
+                    async def _build_xetra_recap() -> Optional[str]:
+                        if profile != "trade_pro":
+                            return None
                         bot_svc = get_telegram_interactive_service()
-                        recap_msg = await asyncio.to_thread(bot_svc._cmd_recap, ["xetra"])
-                        if recap_msg and has_tg:
-                            event = {"event_key": xetra_recap_key, "category": "session_recap", "title": "XETRA Session Close", "line": recap_msg}
-                            alert_svc._send_notifications(cfg, [event], subject="Broker Freund: XETRA Session Recap")
-                    if hasattr(pm, "mark_signal_events_sent"):
-                        pm.mark_signal_events_sent([{"event_key": xetra_recap_key}])
-                    print(f"Autonomous XETRA close recap executed for {today_str}")
+                        return await asyncio.to_thread(bot_svc._cmd_recap, ["xetra"])
+
+                    try:
+                        ran_xetra = await _run_deduped_session_daemon_job(
+                            pm=pm,
+                            alert_svc=alert_svc,
+                            cfg=cfg,
+                            event_key=xetra_recap_key,
+                            category="session_recap",
+                            title="XETRA Session Close",
+                            subject="Broker Freund: XETRA Session Recap",
+                            sent_keys=sent_keys,
+                            in_memory_completed_keys=daemon_completed_keys,
+                            build_message_coro=_build_xetra_recap,
+                            should_send_tg=(has_tg and profile == "trade_pro"),
+                        )
+                        if ran_xetra:
+                            print(f"Autonomous XETRA close recap executed for {today_str}")
+                    except Exception as xetra_err:
+                        print(f"Autonomous XETRA close recap warning: {xetra_err}")
 
                 # D. 22:05 CET: US Wall Street Close Recap
                 us_recap_key = f"us_close_recap_auto:{today_str}"
-                if (hour == 22 and 5 <= minute <= 10) and us_recap_key not in sent_keys:
-                    if profile != "silent":
+                if (hour == 22 and 5 <= minute <= 10) and us_recap_key not in sent_keys and us_recap_key not in daemon_completed_keys:
+                    async def _build_us_recap() -> Optional[str]:
+                        if profile == "silent":
+                            return None
                         bot_svc = get_telegram_interactive_service()
-                        recap_msg = await asyncio.to_thread(bot_svc._cmd_recap, ["us"])
-                        if recap_msg and has_tg:
-                            event = {"event_key": us_recap_key, "category": "session_recap", "title": "Wall Street Session Close", "line": recap_msg}
-                            alert_svc._send_notifications(cfg, [event], subject="Broker Freund: Wall Street Session Recap")
-                    if hasattr(pm, "mark_signal_events_sent"):
-                        pm.mark_signal_events_sent([{"event_key": us_recap_key}])
-                    print(f"Autonomous Wall Street close recap executed for {today_str}")
+                        return await asyncio.to_thread(bot_svc._cmd_recap, ["us"])
+
+                    try:
+                        ran_us_recap = await _run_deduped_session_daemon_job(
+                            pm=pm,
+                            alert_svc=alert_svc,
+                            cfg=cfg,
+                            event_key=us_recap_key,
+                            category="session_recap",
+                            title="Wall Street Session Close",
+                            subject="Broker Freund: Wall Street Session Recap",
+                            sent_keys=sent_keys,
+                            in_memory_completed_keys=daemon_completed_keys,
+                            build_message_coro=_build_us_recap,
+                            should_send_tg=(has_tg and profile != "silent"),
+                        )
+                        if ran_us_recap:
+                            print(f"Autonomous Wall Street close recap executed for {today_str}")
+                    except Exception as us_recap_err:
+                        print(f"Autonomous Wall Street close recap warning: {us_recap_err}")
 
                 # E. Real-Time Breaking News, Earnings/Umsatz & Critical Flash Check (07:00-23:00 CET, every 60s via lightweight RSS overlay)
                 if 7 <= hour <= 22 and profile != "silent":

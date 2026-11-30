@@ -15,6 +15,7 @@ import math
 import os
 import re
 import smtplib
+import threading
 import time
 from email.message import EmailMessage
 from zoneinfo import ZoneInfo
@@ -77,6 +78,14 @@ class EmailAlertService:
         self.push_service = push_service
         self.forecast_learning_service = forecast_learning_service
         self._brief_executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix="brief-send")
+        self._critical_alerts_lock = threading.Lock()
+
+    def _get_critical_alerts_lock(self) -> threading.Lock:
+        lock = getattr(self, "_critical_alerts_lock", None)
+        if lock is None:
+            lock = threading.Lock()
+            self._critical_alerts_lock = lock
+        return lock
 
     def get_config(self) -> EmailAlertConfig:
         smtp_port = int(os.getenv("SMTP_PORT", "587"))
@@ -217,26 +226,65 @@ class EmailAlertService:
         """Send immediate Telegram alerts for high-impact market events.
 
         This is intentionally Telegram-only through _send_notifications; email delivery
-        stays disabled for the private beta.
+        stays disabled for the private beta. Protected by a mutex + atomic DB claims so
+        parallel scheduler ticks can never emit duplicates.
         """
         if not force and os.getenv("CRITICAL_MARKET_ALERTS_ENABLED", "true").strip().lower() in {"0", "false", "no", "off"}:
             return {"status": "disabled", "message": "Critical market alerts are disabled."}
 
-        config = self.get_config()
-        self._validate_telegram_config(config)
-        items = self.portfolio_manager.get_signal_watch_items()
-        snapshot = self.public_signal_service.build_watchlist_snapshot(items)
-        brief = self.morning_brief_service.get_brief_fast(snapshot, False)
-        sent_keys = self.portfolio_manager.get_sent_signal_event_keys()
-        events = self._extract_critical_market_events(brief, sent_keys)
-        if not events:
-            return {"status": "ok", "sent": 0, "message": "No critical market alerts."}
+        with self._get_critical_alerts_lock():
+            config = self.get_config()
+            self._validate_telegram_config(config)
+            items = self.portfolio_manager.get_signal_watch_items()
+            snapshot = self.public_signal_service.build_watchlist_snapshot(items)
+            brief = self.morning_brief_service.get_brief_fast(snapshot, False)
+            sent_keys = self.portfolio_manager.get_sent_signal_event_keys()
+            events = self._extract_critical_market_events(brief, sent_keys)
+            if not events:
+                return {"status": "ok", "sent": 0, "message": "No critical market alerts."}
 
-        selected_events = events[: self._safe_int_env("CRITICAL_MARKET_ALERT_MAX_ITEMS", 3, minimum=1)]
-        self._send_notifications(config, selected_events, subject="Sofort-Alert: Wichtige Marktinformation")
-        self.portfolio_manager.mark_signal_events_sent(selected_events)
-        self._record_macro_alert_delivery(selected_events)
-        return {"status": "ok", "sent": len(selected_events), "message": "Critical Telegram alerts sent."}
+            candidate_events = events[: self._safe_int_env("CRITICAL_MARKET_ALERT_MAX_ITEMS", 3, minimum=1)]
+            has_claim_api = (
+                hasattr(self.portfolio_manager, "claim_signal_event_delivery")
+                and hasattr(self.portfolio_manager, "complete_signal_event_delivery")
+                and hasattr(self.portfolio_manager, "release_signal_event_delivery")
+            )
+            claimed_pairs: List[tuple[Dict[str, Any], Optional[str]]] = []
+            if has_claim_api:
+                for ev in candidate_events:
+                    cid = self.portfolio_manager.claim_signal_event_delivery(ev, lease_seconds=600)
+                    if cid:
+                        claimed_pairs.append((ev, cid))
+                if not claimed_pairs:
+                    return {"status": "ok", "sent": 0, "message": "All candidate critical alerts already claimed or sent."}
+            else:
+                claimed_pairs = [(ev, None) for ev in candidate_events]
+
+            selected_events = [ev for ev, _ in claimed_pairs]
+            try:
+                self._send_notifications(config, selected_events, subject="Sofort-Alert: Wichtige Marktinformation")
+            except Exception:
+                if has_claim_api:
+                    for ev, cid in claimed_pairs:
+                        if cid:
+                            try:
+                                self.portfolio_manager.release_signal_event_delivery(str(ev.get("event_key") or ""), cid)
+                            except Exception:
+                                pass
+                raise
+
+            if has_claim_api:
+                uncompleted: List[Dict[str, Any]] = []
+                for ev, cid in claimed_pairs:
+                    if not (cid and self.portfolio_manager.complete_signal_event_delivery(ev, cid)):
+                        uncompleted.append(ev)
+                if uncompleted:
+                    self.portfolio_manager.mark_signal_events_sent(uncompleted)
+            else:
+                self.portfolio_manager.mark_signal_events_sent(selected_events)
+
+            self._record_macro_alert_delivery(selected_events)
+            return {"status": "ok", "sent": len(selected_events), "message": "Critical Telegram alerts sent."}
 
     def send_test_telegram(self) -> Dict[str, Any]:
         config = self.get_config()
@@ -2378,14 +2426,19 @@ class EmailAlertService:
             ticker = str(item.get("ticker") or item.get("symbol") or "").strip().upper()
             if severity not in {"high", "critical", "risk"} or not ticker:
                 continue
-            event_key = f"critical-watchlist:{today}:{ticker}:{re.sub(r'[^a-zA-Z0-9]+', '-', summary.lower())[:70]}"
-            if event_key in sent_keys:
+            event_key = f"critical-watchlist:{today}:{ticker}"
+            if (
+                event_key in sent_keys
+                or any(k.startswith(f"critical-watchlist:{today}:{ticker}:") for k in sent_keys)
+                or self._critical_ticker_alert_on_cooldown("watchlist", ticker, cooldown_hours=12)
+            ):
                 continue
             direction = self._event_direction_label(item)
             events.append(
                 {
                     "event_key": event_key,
                     "category": "critical_watchlist",
+                    "ticker": ticker,
                     "title": str(ticker),
                     "line": f"{direction} Watchlist | {ticker}: {summary}",
                     "source_url": item.get("source_url") or item.get("url") or "",
@@ -2395,13 +2448,17 @@ class EmailAlertService:
             )
 
         for item in (brief.get("earnings_results") or [])[:10]:
-            ticker = str(item.get("ticker") or "").upper()
+            ticker = str(item.get("ticker") or "").upper().strip()
             status = str(item.get("status") or "").lower()
             freshness = str(item.get("freshness") or "fresh").lower()
             days_since = item.get("days_since")
             if not ticker or freshness != "fresh":
                 continue
-            if isinstance(days_since, int) and days_since > 2:
+            if not isinstance(days_since, int) or days_since < 0 or days_since > 2:
+                continue
+            # Require actual reported EPS / surprise numbers so generic headlines never masquerade as earnings releases
+            has_verified_numbers = item.get("reported_eps") is not None or item.get("eps_surprise_pct") is not None
+            if not has_verified_numbers:
                 continue
             ext_pct = float(item.get("extended_change_pct") or 0.0) if isinstance(item.get("extended_change_pct"), (int, float)) else 0.0
             if status not in {"beat", "miss"} and abs(ext_pct) < 2.0:
@@ -2421,8 +2478,13 @@ class EmailAlertService:
             )
             if not important:
                 continue
-            event_key = f"critical-earnings-result:{today}:{ticker}:{status}:{trade_dir}:{guidance_label[:18]}"
-            if event_key in sent_keys:
+            quarter_key = self._canonical_earnings_quarter_key(item.get("period") or item.get("reported_at"), fallback_date=today)
+            event_key = f"critical-earnings-result:{ticker}:{quarter_key}"
+            if (
+                event_key in sent_keys
+                or self._has_recent_legacy_earnings_result_key(sent_keys, ticker, today)
+                or self._critical_ticker_alert_on_cooldown("earnings_result", ticker, cooldown_hours=14 * 24)
+            ):
                 continue
             direction_arrow = "🟢 LONG" if trade_dir == "LONG" else "🔴 SHORT" if trade_dir == "SHORT" else "→ WATCH"
             if isinstance(revenue_yoy, (int, float)):
@@ -2464,7 +2526,7 @@ class EmailAlertService:
             )
 
         for item in (brief.get("earnings_calendar") or [])[:12]:
-            ticker = str(item.get("ticker") or "").upper()
+            ticker = str(item.get("ticker") or "").upper().strip()
             days_until = item.get("days_until")
             importance = str(item.get("importance") or "").lower()
             try:
@@ -2474,8 +2536,16 @@ class EmailAlertService:
                 near = scheduled.startswith(today)
             if not ticker or not (near and importance in {"watchlist", "portfolio", "sp500"}):
                 continue
-            event_key = f"critical-earnings:{today}:{ticker}"
-            if event_key in sent_keys:
+            quarter_key = self._canonical_earnings_quarter_key(
+                item.get("scheduled_for") or item.get("date"),
+                fallback_date=today,
+            )
+            event_key = f"critical-earnings:{ticker}:{quarter_key}"
+            if (
+                event_key in sent_keys
+                or f"critical-earnings:{today}:{ticker}" in sent_keys
+                or self._critical_ticker_alert_on_cooldown("earnings_upcoming", ticker, cooldown_hours=7 * 24)
+            ):
                 continue
             portfolio_hit = ticker in portfolio_tickers
             watchlist_hit = ticker in watchlist_tickers
@@ -2483,6 +2553,7 @@ class EmailAlertService:
                 {
                     "event_key": event_key,
                     "category": "critical_earnings",
+                    "ticker": ticker,
                     "title": f"{ticker} Earnings",
                     "line": f"→ {'Portfolio' if portfolio_hit else 'Watchlist' if watchlist_hit else 'Earnings'} | {ticker}: Earnings-Fenster steht an. Danach Umsatz, EPS, Guidance und Kursreaktion gegen Plan pruefen.",
                     "source_url": "",
@@ -2492,8 +2563,10 @@ class EmailAlertService:
             )
 
         min_future_star_score = self._safe_int_env("FUTURE_STAR_ALERT_MIN_SCORE", 72, minimum=50)
+        iso_year, iso_week, _ = datetime.now(ZoneInfo(os.getenv("BRIEF_SCHEDULE_TIMEZONE", "Europe/Berlin"))).isocalendar()
+        week_key = f"{iso_year}-W{iso_week:02d}"
         for item in (brief.get("future_stars") or [])[:8]:
-            ticker = str(item.get("ticker") or "").upper()
+            ticker = str(item.get("ticker") or "").upper().strip()
             if not ticker:
                 continue
             score = item.get("score")
@@ -2504,8 +2577,12 @@ class EmailAlertService:
             quality_gate = str(item.get("quality_gate") or "").lower()
             if quality_gate != "passed" or numeric_score < min_future_star_score:
                 continue
-            event_key = f"future-star:{today}:{ticker}"
-            if event_key in sent_keys:
+            event_key = f"future-star:{week_key}:{ticker}"
+            if (
+                event_key in sent_keys
+                or f"future-star:{today}:{ticker}" in sent_keys
+                or self._critical_ticker_alert_on_cooldown("future_star", ticker, cooldown_hours=7 * 24)
+            ):
                 continue
             revenue = item.get("revenue_growth")
             revenue_label = f"{float(revenue):+.1f}% Umsatz" if revenue not in (None, "") else "Umsatz n/a"
@@ -2520,6 +2597,7 @@ class EmailAlertService:
                 {
                     "event_key": event_key,
                     "category": "future_star",
+                    "ticker": ticker,
                     "title": f"Future Star {ticker}",
                     "line": line,
                     "source_url": "",
@@ -3304,11 +3382,80 @@ class EmailAlertService:
     def _macro_alert_severity_rank(self, severity: str) -> int:
         return {"low": 0, "medium": 1, "high": 2, "risk": 2, "critical": 3}.get((severity or "").lower(), 0)
 
+    def _canonical_earnings_quarter_key(self, raw_value: Any, fallback_date: str) -> str:
+        text = str(raw_value or "").strip()[:10]
+        for candidate in (text, str(fallback_date or "")[:10]):
+            if re.fullmatch(r"\d{4}-\d{2}-\d{2}", candidate):
+                try:
+                    dt = datetime.strptime(candidate, "%Y-%m-%d")
+                    quarter = (dt.month - 1) // 3 + 1
+                    return f"{dt.year}-Q{quarter}"
+                except ValueError:
+                    continue
+        return str(fallback_date or "unknown")[:7]
+
+    def _has_recent_legacy_earnings_result_key(self, sent_keys: set[str], ticker: str, today: str) -> bool:
+        """Recognize legacy keys like critical-earnings-result:2026-11-29:AAPL:beat:LONG:...
+        already stored in SQLite so existing deployments never emit a post-upgrade duplicate."""
+        try:
+            base_dt = datetime.strptime(today[:10], "%Y-%m-%d").date()
+        except ValueError:
+            base_dt = None
+        needle = f":{ticker.upper()}:"
+        for key in sent_keys:
+            if not key.startswith("critical-earnings-result:") or needle not in key:
+                continue
+            parts = key.split(":")
+            if len(parts) >= 3 and re.fullmatch(r"\d{4}-\d{2}-\d{2}", parts[1]):
+                if base_dt is None:
+                    return True
+                try:
+                    sent_dt = datetime.strptime(parts[1], "%Y-%m-%d").date()
+                    if abs((base_dt - sent_dt).days) <= 45:
+                        return True
+                except ValueError:
+                    return True
+        return False
+
+    def _critical_ticker_cooldown_setting_key(self, kind: str, ticker: str) -> str:
+        return f"critical_alert_cooldown:{kind}:{ticker.strip().upper()}"
+
+    def _critical_ticker_alert_on_cooldown(self, kind: str, ticker: str, *, cooldown_hours: int) -> bool:
+        if not ticker or not hasattr(self.portfolio_manager, "get_app_setting"):
+            return False
+        raw = self.portfolio_manager.get_app_setting(self._critical_ticker_cooldown_setting_key(kind, ticker), "")
+        if not raw:
+            return False
+        try:
+            payload = json.loads(raw) if str(raw).startswith("{") else {"sent_at": str(raw)}
+            sent_dt = datetime.fromisoformat(str(payload.get("sent_at") or ""))
+        except Exception:
+            return False
+        tz = sent_dt.tzinfo or ZoneInfo(os.getenv("BRIEF_SCHEDULE_TIMEZONE", "Europe/Berlin"))
+        now = datetime.now(tz)
+        if sent_dt.tzinfo is None:
+            sent_dt = sent_dt.replace(tzinfo=tz)
+        return now < sent_dt + timedelta(hours=max(1, int(cooldown_hours)))
+
     def _record_macro_alert_delivery(self, events: List[Dict[str, Any]]) -> None:
         now = datetime.now(ZoneInfo(os.getenv("BRIEF_SCHEDULE_TIMEZONE", "Europe/Berlin"))).isoformat()
         delivered_news: List[Dict[str, Any]] = []
+        category_to_cooldown_kind = {
+            "critical_earnings_result": "earnings_result",
+            "critical_watchlist": "watchlist",
+            "critical_earnings": "earnings_upcoming",
+            "future_star": "future_star",
+        }
         for event in events:
-            if event.get("category") != "macro_alert":
+            cat = str(event.get("category") or "")
+            ticker = str(event.get("ticker") or "").strip().upper()
+            cooldown_kind = category_to_cooldown_kind.get(cat)
+            if cooldown_kind and ticker and hasattr(self.portfolio_manager, "set_app_setting"):
+                self.portfolio_manager.set_app_setting(
+                    self._critical_ticker_cooldown_setting_key(cooldown_kind, ticker),
+                    json.dumps({"sent_at": now, "event_key": event.get("event_key")}),
+                )
+            if cat != "macro_alert":
                 continue
             delivered_news.append(event)
             identities = self._macro_alert_identities(event)

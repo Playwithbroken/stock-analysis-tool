@@ -1281,9 +1281,14 @@ class MorningBriefService:
         cached_brief["event_layer"] = self._build_event_layer(merged_news)
         cached_brief["event_pings"] = self._build_event_pings(cached_brief["event_layer"]) or cached_brief.get("event_pings", [])
 
-        # If any new headline mentions earnings/revenue/guidance, immediately refresh earnings_results cache
-        earnings_kw = ("earnings", "revenue", "umsatz", "eps", "guidance", "outlook", "beats", "misses", "sales", "quartalszahlen")
-        if any(any(k in str(h.get("title") or "").lower() for k in earnings_kw) for h in confirmed_new):
+        # If any new headline explicitly announces quarterly earnings/results, refresh earnings_results cache
+        earnings_release_kw = (
+            "quarterly results", "quarterly earnings", "q1 results", "q2 results", "q3 results", "q4 results",
+            "q1 earnings", "q2 earnings", "q3 earnings", "q4 earnings", "reports q1", "reports q2",
+            "reports q3", "reports q4", "earnings beat", "earnings miss", "beats eps", "misses eps",
+            "eps beat", "eps miss", "quartalszahlen", "quartalsbericht", "geschäftszahlen",
+        )
+        if any(any(k in str(h.get("title") or "").lower() for k in earnings_release_kw) for h in confirmed_new):
             self._earnings_results_cache = None
             cached_brief["earnings_results"] = self._collect_earnings_results(
                 watchlist_snapshot,
@@ -3767,15 +3772,17 @@ class MorningBriefService:
             if (now_utc - cache_ts).total_seconds() < 180:
                 return list(cache_attr)
 
-        # Extract breaking earnings/revenue news per ticker from top_news
+        # Extract genuine quarterly earnings release headlines per ticker from top_news.
+        # Generic words like "sales", "outlook", or "q4" must NEVER trigger a fake earnings release.
         breaking_news_by_ticker: Dict[str, Dict[str, Any]] = {}
-        earnings_keywords = (
-            "earnings", "revenue", "umsatz", "quartalszahlen", "eps", "guidance",
-            "outlook", "beats", "misses", "sales", "q1", "q2", "q3", "q4", "fy",
-            "prognose", "gewinn",
+        earnings_release_phrases = (
+            "quarterly results", "quarterly earnings", "q1 results", "q2 results", "q3 results", "q4 results",
+            "q1 earnings", "q2 earnings", "q3 earnings", "q4 earnings", "reports q1", "reports q2",
+            "reports q3", "reports q4", "earnings beat", "earnings miss", "beats eps", "misses eps",
+            "eps beat", "eps miss", "quartalszahlen", "quartalsbericht", "geschäftszahlen",
         )
-        positive_kw = ("beat", "beats", "tops", "raises", "strong", "surges", "jumps", "soars", "uebertrifft", "erhoeht", "rekord")
-        negative_kw = ("miss", "misses", "cuts", "lowers", "weak", "slumps", "drops", "plunges", "falls", "verfehlt", "senkt", "warnung")
+        positive_kw = ("beat", "beats", "tops", "raises", "surges", "jumps", "soars", "uebertrifft", "erhoeht")
+        negative_kw = ("miss", "misses", "cuts", "lowers", "slumps", "drops", "plunges", "verfehlt", "senkt", "gewinnwarnung")
 
         for item in (top_news or []):
             t = str(item.get("ticker") or "").upper().strip()
@@ -3783,7 +3790,10 @@ class MorningBriefService:
             title_l = title.lower()
             if not t or not title:
                 continue
-            if any(kw in title_l for kw in earnings_keywords):
+            pub_dt = self._parse_earnings_period(item.get("published_at"))
+            if pub_dt is not None and (now_utc - pub_dt).total_seconds() > 36 * 3600:
+                continue
+            if any(kw in title_l for kw in earnings_release_phrases):
                 pos_hits = sum(1 for k in positive_kw if k in title_l)
                 neg_hits = sum(1 for k in negative_kw if k in title_l)
                 inferred_status = "beat" if pos_hits > neg_hits else "miss" if neg_hits > pos_hits else "inline"
@@ -3793,7 +3803,7 @@ class MorningBriefService:
                         "status": inferred_status,
                         "source_url": item.get("source_url") or item.get("link") or "",
                         "published_at": item.get("published_at"),
-                        "has_revenue_mention": any(rk in title_l for rk in ("revenue", "umsatz", "sales", "erlöse")),
+                        "has_revenue_mention": any(rk in title_l for rk in ("revenue", "umsatz", "erlöse")),
                         "has_guidance_mention": any(gk in title_l for gk in ("guidance", "outlook", "prognose", "forecast")),
                     }
 
@@ -3862,13 +3872,9 @@ class MorningBriefService:
                 impulse_15m = float(ext_reaction.get("impulse_15m_pct") or 0.0) if ext_reaction.get("available") else 0.0
                 vol_spike = float(ext_reaction.get("volume_spike_ratio") or 1.0) if ext_reaction.get("available") else 1.0
 
-                # Detect live earnings/revenue release when news_flash or sharp extended-hours reaction occurs
-                is_live_flash = bool(
-                    news_flash
-                    or (abs(ext_pct) >= 2.2 and vol_spike >= 1.8)
-                    or (days_since is not None and 0 <= days_since <= 1)
-                )
-                if is_live_flash and (days_since is None or days_since < 0 or days_since > 2):
+                # Never fabricate a fresh earnings release outside an actual scheduled earnings window.
+                # Only allow same-day promotion when the ticker is in imminent_earnings_tickers (scheduled [-1..+1]d).
+                if ticker in imminent_earnings_tickers and (days_since is None or days_since < 0 or days_since > 2):
                     if news_flash or (abs(ext_pct) >= 3.0 and vol_spike >= 2.2):
                         period_dt = now_utc
                         days_since = 0

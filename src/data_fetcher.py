@@ -105,12 +105,38 @@ class DataFetcher:
         },
     }
 
+    _NON_EQUITY_TICKERS = {
+        "SPY", "QQQ", "VOO", "VTI", "SCHD", "VYM", "VT", "VWO", "VTV", "VUG",
+        "IWM", "EEM", "GLD", "SLV", "USO", "TLT", "XLE", "XLF", "XLK", "XLV",
+        "XLI", "XLP", "XLY", "XLU", "XLB", "XLRE", "XLC", "VNQ", "DIA", "URTH",
+        "IBIT", "FBTC", "JEPI", "SOXX", "NDIA.L", "SCWX.DE",
+    }
+
     def __init__(self, ticker: str):
-        self.ticker = ticker.upper()
+        if isinstance(ticker, (list, tuple, set)):
+            ticker = next(iter(ticker), "")
+        self.ticker = str(ticker or "").strip().strip("[]'\" ").upper()
         self.stock = yf.Ticker(self.ticker)
         self._info = None
         self._history_1y = None
         self._news = None
+
+    def _is_non_equity_instrument(self) -> bool:
+        t = self.ticker
+        if (
+            not t
+            or t in self._etf_info_overrides
+            or t in self._NON_EQUITY_TICKERS
+            or t.endswith("-USD")
+            or t.startswith("^")
+            or t.endswith("=F")
+        ):
+            return True
+        if isinstance(self._info, dict):
+            qt = str(self._info.get("quoteType") or "").upper()
+            if qt in {"ETF", "CRYPTOCURRENCY", "MUTUALFUND", "INDEX", "FUTURE"}:
+                return True
+        return False
 
     def _ensure_history_1y(self) -> pd.DataFrame:
         """Load 1y daily history from instance, global cache, SharedMarketDataPool, or yfinance."""
@@ -125,7 +151,7 @@ class DataFetcher:
 
         try:
             from src.memory_optimizer import get_shared_pool, SharedMarketDataPool
-            pool_df = get_shared_pool().get_history([self.ticker], period="1y").get(self.ticker)
+            pool_df = get_shared_pool().get_history(self.ticker, period="1y")
             if pool_df is not None and isinstance(pool_df, pd.DataFrame) and not pool_df.empty:
                 compacted = SharedMarketDataPool.compact_dataframe(pool_df)
                 self._history_1y = compacted
@@ -542,7 +568,23 @@ class DataFetcher:
     def get_fundamentals(self, include_statements: bool = True) -> Dict[str, Any]:
         """Get fundamental data with cached financial statements."""
         try:
+            if self._is_non_equity_instrument():
+                info = self._etf_info_overrides.get(self.ticker) or {}
+                return {
+                    "quote_type": info.get("quoteType") or ("CRYPTOCURRENCY" if self.ticker.endswith("-USD") else "ETF"),
+                    "sector": info.get("sector"),
+                    "industry": info.get("industry"),
+                    "financial_statements": {
+                        "annual": [],
+                        "quarterly": [],
+                        "trends": {},
+                        "coverage": {"annual_periods": 0, "quarterly_periods": 0, "skipped_non_equity": True},
+                    },
+                }
             info = self.info
+            self._info = info
+            if str(info.get("quoteType") or "").upper() in {"ETF", "CRYPTOCURRENCY", "MUTUALFUND", "INDEX", "FUTURE"}:
+                include_statements = False
             stmt_cache_key = f"statements_{self.ticker}"
             cached_stmts = _short_cache_get(stmt_cache_key, 1800.0)
             if cached_stmts is not None and isinstance(cached_stmts, dict):
@@ -831,6 +873,8 @@ class DataFetcher:
     
     def get_earnings_history(self) -> list:
         """Return recent earnings results with EPS estimate/actual surprise where available."""
+        if self._is_non_equity_instrument():
+            return []
         cache_key = f"earnings_hist_{self.ticker}"
         cached = _short_cache_get(cache_key, 900.0)
         if cached is not None:

@@ -57,7 +57,9 @@ class SharedMarketDataPool:
         self.fund_misses: int = 0
 
     def get_cached_fundamentals(self, symbol: str) -> Optional[Dict[str, Any]]:
-        sym = str(symbol).strip().upper()
+        if isinstance(symbol, (list, tuple, set)):
+            symbol = next(iter(symbol), "")
+        sym = str(symbol or "").strip().strip("[]'\" ").upper()
         if not sym:
             return None
         if sym in self._fundamentals_pool:
@@ -138,7 +140,9 @@ class SharedMarketDataPool:
 
         cleaned = []
         for s in symbols:
-            sym = str(s or "").strip().upper()
+            if isinstance(s, (list, tuple, set)):
+                s = next(iter(s), "")
+            sym = str(s or "").strip().strip("[]'\" ").upper()
             if sym and sym not in cleaned:
                 cleaned.append(sym)
         if not cleaned:
@@ -224,7 +228,9 @@ class SharedMarketDataPool:
         if not yf or not pd:
             return None
 
-        sym = str(symbol).strip().upper()
+        if isinstance(symbol, (list, tuple, set)):
+            symbol = next(iter(symbol), "")
+        sym = str(symbol or "").strip().strip("[]'\" ").upper()
         if not sym:
             return None
 

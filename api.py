@@ -1963,13 +1963,14 @@ async def _run_scheduler_tick(include_missed: bool = False) -> None:
 
     now_tick_ts = time.time()
     active_market = is_market_active_hours()
+    auto_tg = _env_enabled("AUTONOMOUS_TELEGRAM_ALERTS_ENABLED", "true")
 
-    if _env_enabled("SIGNAL_ALERTS_ENABLED", "false") and (include_missed or active_market):
+    if auto_tg and _env_enabled("SIGNAL_ALERTS_ENABLED", "false") and (include_missed or active_market):
         await run_step(
             "Signal alert scan",
             lambda: get_email_alert_service().check_and_send_alerts(False),
         )
-    if _env_enabled("CRITICAL_MARKET_ALERTS_ENABLED", "true") and (include_missed or active_market):
+    if auto_tg and _env_enabled("CRITICAL_MARKET_ALERTS_ENABLED", "true") and (include_missed or active_market):
         last_crit = float(getattr(_run_scheduler_tick, "_last_crit_ts", 0.0) or 0.0)
         if include_missed or (now_tick_ts - last_crit) >= 300.0:
             _run_scheduler_tick._last_crit_ts = now_tick_ts
@@ -1977,12 +1978,12 @@ async def _run_scheduler_tick(include_missed: bool = False) -> None:
                 "Critical market alert scan",
                 lambda: get_email_alert_service().check_and_send_critical_market_alerts(False),
             )
-    if _env_enabled("DAILY_OVERVIEW_ENABLED", "false"):
+    if auto_tg and _env_enabled("DAILY_OVERVIEW_ENABLED", "false"):
         await run_step(
             "Daily overview delivery",
             lambda: get_email_alert_service().send_scheduled_daily_overview(include_missed),
         )
-    if _env_enabled("PAPER_PERIOD_UPDATES_ENABLED", "true"):
+    if auto_tg and _env_enabled("PAPER_PERIOD_UPDATES_ENABLED", "true"):
         await run_step(
             "Paper portfolio period update",
             lambda: get_email_alert_service().send_scheduled_paper_period_update(
@@ -1990,10 +1991,11 @@ async def _run_scheduler_tick(include_missed: bool = False) -> None:
                 include_missed,
             ),
         )
-    await run_step(
-        "Scheduled brief delivery",
-        lambda: get_email_alert_service().send_scheduled_open_briefs(include_missed),
-    )
+    if auto_tg:
+        await run_step(
+            "Scheduled brief delivery",
+            lambda: get_email_alert_service().send_scheduled_open_briefs(include_missed),
+        )
     if _env_enabled("APP_DAILY_BACKUP_ENABLED", "true"):
         last_bk = float(getattr(_run_scheduler_tick, "_last_backup_check_ts", 0.0) or 0.0)
         if include_missed or (now_tick_ts - last_bk) >= 1800.0:
@@ -2829,7 +2831,8 @@ async def _trading_session_automation_loop() -> None:
                 pm = get_portfolio_manager()
                 sent_keys = pm.get_sent_signal_event_keys() if hasattr(pm, "get_sent_signal_event_keys") else set()
                 cfg = alert_svc.get_config()
-                has_tg = bool(cfg.telegram_enabled and cfg.telegram_bot_token and cfg.telegram_chat_id)
+                auto_tg = _env_enabled("AUTONOMOUS_TELEGRAM_ALERTS_ENABLED", "true")
+                has_tg = bool(auto_tg and cfg.telegram_enabled and cfg.telegram_bot_token and cfg.telegram_chat_id)
                 profile = str(pm.get_app_setting("telegram_alert_profile") or os.getenv("TELEGRAM_ALERT_PROFILE", "smart_digest")).strip().lower()
 
                 # A. 09:30 CET: European 15m ORB Scanner
@@ -2949,7 +2952,7 @@ async def _trading_session_automation_loop() -> None:
                         print(f"Autonomous Wall Street close recap warning: {us_recap_err}")
 
                 # E. Real-Time Breaking News, Earnings/Umsatz & Critical Flash Check (07:00-23:00 CET, every 60s via lightweight RSS overlay)
-                if 7 <= hour <= 22 and profile != "silent":
+                if auto_tg and 7 <= hour <= 22 and profile != "silent":
                     last_flash_ts = float(getattr(alert_svc, "_last_realtime_flash_check_ts", 0.0) or 0.0)
                     now_ts = time.time()
                     if (now_ts - last_flash_ts) >= 60.0:

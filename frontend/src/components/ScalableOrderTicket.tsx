@@ -750,7 +750,7 @@ export default function ScalableOrderTicket({
               ) : (
                 <XCircle size={13} className="shrink-0 text-rose-600 dark:text-rose-400" />
               )}
-              <span className="truncate">{g.label}</span>
+              <span className="leading-tight">{g.label}</span>
             </div>
             <div className="mt-1 break-words text-[11px] leading-4 opacity-85">{g.detail}</div>
           </div>

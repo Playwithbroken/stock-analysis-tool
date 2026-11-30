@@ -140,6 +140,24 @@ function inferAssetClass(ticker: string) {
   return "equity";
 }
 
+function inferTickerNativeCurrency(ticker: string): "EUR" | "USD" {
+  const sym = normalizeTicker(ticker);
+  if (/\.(DE|AS|PA|MI|MC|BR|VI|F|BE|HE|LS)$/i.test(sym)) {
+    return "EUR";
+  }
+  return "USD";
+}
+
+function extractAvwapPrice(raw: unknown): number | null {
+  if (raw == null) return null;
+  if (typeof raw === "number" || typeof raw === "string") return toNumber(raw);
+  if (typeof raw === "object") {
+    const obj = raw as Record<string, unknown>;
+    return toNumber(obj.avwap ?? obj.price ?? obj.value ?? obj.vwap);
+  }
+  return null;
+}
+
 function advisoryAction(tone: EdgeTone) {
   if (tone === "action") return "setup";
   if (tone === "avoid") return "watch";
@@ -1089,9 +1107,9 @@ export default function EdgeDashboardPanel({
               </div>
             </div>
             <div className="rounded-xl border border-black/6 bg-white p-3 dark:border-white/10 dark:bg-white/5">
-              <div className="font-semibold text-[#1d1d1f] dark:text-white">02 · 1.000 € Sparer-Pauschbetrag</div>
+              <div className="font-semibold text-[#1d1d1f] dark:text-white">02 · 0 € Freibetrag &amp; PRIME+</div>
               <div className="mt-1 text-[#6e6e73] dark:text-slate-300">
-                Dein jährlicher <strong>Freistellungsauftrag (1.000 €)</strong> wird im Paper-Depot vor der Abgeltungsteuer automatisch ausgeschöpft.
+                Strikte Echtgeld-Rechnung <strong>ohne 1.000 € Freibetrag</strong> inkl. <strong>Scalable PRIME+</strong> (0,00 € ab 250 € auf EIX) &amp; FIFO-Teilverkauf.
               </div>
             </div>
             <div className="rounded-xl border border-black/6 bg-white p-3 dark:border-white/10 dark:bg-white/5">
@@ -1412,6 +1430,9 @@ export default function EdgeDashboardPanel({
               });
               return nearList.length > 0 ? nearList : allSetups;
             })().map((setup: any) => {
+              const nativeCcy = inferTickerNativeCurrency(setup.ticker);
+              const fmtSetupPrice = (val: number | null | undefined) =>
+                val != null && Number.isFinite(val) ? formatPrice(val, undefined, nativeCcy) : "n/a";
               const entry = Number(setup.entry_price) || 100;
               const hardStop = Number(setup.invalidation_price) || entry * 0.96;
               const t1 = Number(setup.target_1) || entry * 1.08;
@@ -1511,26 +1532,26 @@ export default function EdgeDashboardPanel({
                   <div className="mt-3 grid grid-cols-2 gap-2 rounded-xl bg-[#f5f5f7] p-3 text-[11px] font-medium text-[#6e6e73] dark:bg-white/5 dark:text-slate-300 border border-black/5 dark:border-white/5">
                     <div>
                       <span className="text-[#86868b]">Einstieg:</span>{" "}
-                      <span className="font-semibold text-[#1d1d1f] dark:text-white">{formatPrice(entry)}</span>
+                      <span className="font-semibold text-[#1d1d1f] dark:text-white">{fmtSetupPrice(entry)}</span>
                     </div>
                     <div>
                       <span className="text-[#86868b]" title="Anti-Shakeout Stop ab +1R Gewinn (75% Risiko eliminiert, aber Luft zum Atmen)">
                         Puffer (-0.25R):
                       </span>{" "}
                       <span className="font-semibold text-amber-600 dark:text-amber-400">
-                        {formatPrice(cushionStop)} (-{displayCushionLossEur}€ {showNetAfterTax ? "Netto" : ""})
+                        {fmtSetupPrice(cushionStop)} (-{displayCushionLossEur}€ {showNetAfterTax ? "Netto" : ""})
                       </span>
                     </div>
                     <div>
                       <span className="text-[#86868b]">Hard Stop (-1R):</span>{" "}
                       <span className="font-semibold text-rose-600 dark:text-rose-400">
-                        {formatPrice(hardStop)} (-{displayMaxLossEur}€ {showNetAfterTax ? "n. Topf" : ""})
+                        {fmtSetupPrice(hardStop)} (-{displayMaxLossEur}€ {showNetAfterTax ? "n. Topf" : ""})
                       </span>
                     </div>
                     <div>
                       <span className="text-[#86868b]">Ziel 1 (2R):</span>{" "}
                       <span className="font-semibold text-emerald-600 dark:text-emerald-400">
-                        {formatPrice(t1)} (+{displayT1ProfitEur}€ {showNetAfterTax ? "Netto" : ""})
+                        {fmtSetupPrice(t1)} (+{displayT1ProfitEur}€ {showNetAfterTax ? "Netto" : ""})
                       </span>
                     </div>
                   </div>
@@ -1540,7 +1561,7 @@ export default function EdgeDashboardPanel({
                     <div className="flex flex-wrap items-center justify-between gap-1">
                       <span className="inline-flex items-center gap-1 font-medium text-[#6e6e73] dark:text-slate-300">
                         <Crosshair size={11} strokeWidth={1.8} className="text-[#0071e3]" />
-                        Live: <strong className="font-semibold text-[#1d1d1f] dark:text-white">${livePrice.toFixed(2)}</strong>
+                        Live: <strong className="font-semibold text-[#1d1d1f] dark:text-white">{fmtSetupPrice(livePrice)}</strong>
                       </span>
                       <span
                         className={`rounded-full px-2.5 py-0.5 text-[9px] font-semibold uppercase tracking-wider ${
@@ -1568,41 +1589,47 @@ export default function EdgeDashboardPanel({
                       <div
                         className="absolute top-0 bottom-0 w-0.5 bg-[#0071e3]"
                         style={{ left: `${entryMarkerPct}%` }}
-                        title={`Entry-Trigger $${entry.toFixed(2)}`}
+                        title={`Entry-Trigger ${fmtSetupPrice(entry)}`}
                       />
                     </div>
                     <div className="mt-1 flex justify-between text-[9px] font-medium text-[#86868b]">
-                      <span>Stop ${hardStop.toFixed(2)}</span>
-                      <span>Trigger ${entry.toFixed(2)}</span>
-                      <span>Ziel 1 ${t1.toFixed(2)}</span>
+                      <span>Stop {fmtSetupPrice(hardStop)}</span>
+                      <span>Trigger {fmtSetupPrice(entry)}</span>
+                      <span>Ziel 1 {fmtSetupPrice(t1)}</span>
                     </div>
                   </div>
 
                   {experienceMode === "beginner" ? (
                     <div className="mt-2 rounded-xl border border-black/6 bg-[#f5f5f7] px-3 py-2 text-[11px] text-[#1d1d1f] dark:border-white/10 dark:bg-white/5 dark:text-slate-200">
-                      <strong className="text-[#0071e3]">Anti-Shakeout Schutz:</strong> Sobald die Aktie anspringt (+1R), ziehst du den Stop auf <strong>{formatPrice(cushionStop)}</strong> (-{displayCushionLossEur}€ Mini-Verlust). So wirst du bei einem normalen Rücksetzer nicht vor der Hauptbewegung ausgestoppt.
+                      <strong className="text-[#0071e3]">Anti-Shakeout Schutz:</strong> Sobald die Aktie anspringt (+1R), ziehst du den Stop auf <strong>{fmtSetupPrice(cushionStop)}</strong> (-{displayCushionLossEur}€ Mini-Verlust). So wirst du bei einem normalen Rücksetzer nicht vor der Hauptbewegung ausgestoppt.
                     </div>
                   ) : (
                     <>
                       {setup.options_gex ? (
                         <div className="mt-2 text-[10px] font-normal text-[#6e6e73]">
-                          GEX: <span className="font-semibold text-[#1d1d1f] dark:text-slate-200">{setup.options_gex.regime}</span> &middot; Call Wall: {formatPrice(Number(setup.options_gex.call_wall))} &middot; Put Wall: {formatPrice(Number(setup.options_gex.put_wall))}
+                          GEX: <span className="font-semibold text-[#1d1d1f] dark:text-slate-200">{setup.options_gex.regime}</span> &middot; Call Wall: {fmtSetupPrice(toNumber(setup.options_gex.call_wall))} &middot; Put Wall: {fmtSetupPrice(toNumber(setup.options_gex.put_wall))}
                         </div>
                       ) : null}
                       {setup.volume_profile ? (
                         <div className="mt-0.5 text-[10px] font-normal text-[#6e6e73]">
-                          Volume Profile: POC ${setup.volume_profile.poc} &middot; VAH ${setup.volume_profile.vah} &middot; VAL ${setup.volume_profile.val}
+                          Volume Profile: POC {fmtSetupPrice(toNumber(setup.volume_profile.poc))} &middot; VAH {fmtSetupPrice(toNumber(setup.volume_profile.vah))} &middot; VAL {fmtSetupPrice(toNumber(setup.volume_profile.val))}
                         </div>
                       ) : null}
-                      {setup.anchored_vwap ? (
-                        <div className="mt-0.5 inline-flex items-center gap-1 text-[10px] font-normal text-[#6e6e73]">
-                          <Anchor size={10} strokeWidth={1.8} />
-                          <span>
-                            AVWAP: {setup.anchored_vwap.ytd ? `YTD $${setup.anchored_vwap.ytd}` : ""}
-                            {setup.anchored_vwap.earnings ? ` · Earnings $${setup.anchored_vwap.earnings}` : ""}
-                          </span>
-                        </div>
-                      ) : null}
+                      {(() => {
+                        const ytdAvwap = extractAvwapPrice(setup.anchored_vwap?.ytd);
+                        const earnAvwap = extractAvwapPrice(setup.anchored_vwap?.earnings);
+                        if (ytdAvwap == null && earnAvwap == null) return null;
+                        return (
+                          <div className="mt-0.5 inline-flex items-center gap-1 text-[10px] font-normal text-[#6e6e73]">
+                            <Anchor size={10} strokeWidth={1.8} />
+                            <span>
+                              AVWAP: {ytdAvwap != null ? `YTD ${fmtSetupPrice(ytdAvwap)}` : ""}
+                              {ytdAvwap != null && earnAvwap != null ? " · " : ""}
+                              {earnAvwap != null ? `Earnings ${fmtSetupPrice(earnAvwap)}` : ""}
+                            </span>
+                          </div>
+                        );
+                      })()}
                       {setup.whale_flow?.badge ? (
                         <div className="mt-1.5 flex items-center gap-1.5 rounded-md bg-[#f5f5f7] dark:bg-white/10 px-2 py-0.5 text-[10px] font-medium text-[#1d1d1f] dark:text-slate-300">
                           <span>{setup.whale_flow.badge}</span>
@@ -1652,13 +1679,13 @@ export default function EdgeDashboardPanel({
                           <strong className="text-[#1d1d1f] dark:text-white">WKN:</strong> <code className="rounded bg-white px-1.5 py-0.5 font-semibold text-[#1d1d1f] border border-black/6 dark:bg-white/10 dark:text-white">{wknInfo.wkn}</code> &middot; <strong className="text-[#1d1d1f] dark:text-white">ISIN:</strong> <code className="rounded bg-white px-1.5 py-0.5 font-semibold text-[#1d1d1f] border border-black/6 dark:bg-white/10 dark:text-white">{wknInfo.isin}</code>
                         </div>
                         <div>
-                          <strong className="text-[#1d1d1f] dark:text-white">01 · Limit-Kauf:</strong> <strong>{dynamicShares} Aktien</strong> zu Limit <strong>${entry.toFixed(2)}</strong> (keine Market-Order zur Eröffnung)
+                          <strong className="text-[#1d1d1f] dark:text-white">01 · Limit-Kauf:</strong> <strong>{dynamicShares} Aktien</strong> zu Limit <strong>{fmtSetupPrice(entry)}</strong> (keine Market-Order zur Eröffnung)
                         </div>
                         <div>
-                          <strong className="text-[#1d1d1f] dark:text-white">02 · Initialer Stop-Loss:</strong> Stop-Market Verkaufsorder bei <strong>${hardStop.toFixed(2)}</strong> (-{displayMaxLossEur}€ {showNetAfterTax ? "Netto-Risiko nach Verlusttopf" : "Risiko"})
+                          <strong className="text-[#1d1d1f] dark:text-white">02 · Initialer Stop-Loss:</strong> Stop-Market Verkaufsorder bei <strong>{fmtSetupPrice(hardStop)}</strong> (-{displayMaxLossEur}€ {showNetAfterTax ? "Netto-Risiko nach Verlusttopf" : "Risiko"})
                         </div>
                         <div>
-                          <strong className="text-[#1d1d1f] dark:text-white">03 · Preis-Alarm:</strong> Bei <strong>${(entry + riskPerShare).toFixed(2)} (+1R)</strong> Stop auf <strong>Atmungs-Puffer (${cushionStop})</strong> nachziehen
+                          <strong className="text-[#1d1d1f] dark:text-white">03 · Preis-Alarm:</strong> Bei <strong>{fmtSetupPrice(entry + riskPerShare)} (+1R)</strong> Stop auf <strong>Atmungs-Puffer ({fmtSetupPrice(cushionStop)})</strong> nachziehen
                         </div>
                         <div>
                           <strong className="text-[#1d1d1f] dark:text-white">04 · Netto nach Steuer:</strong> Ziel 1: <strong className="text-emerald-700 dark:text-emerald-400">+{displayT1ProfitEur}€</strong> &middot; Ziel 2: <strong className="text-emerald-700 dark:text-emerald-400">+{displayT2ProfitEur}€</strong>
@@ -1675,13 +1702,13 @@ export default function EdgeDashboardPanel({
                       </div>
                       <div className="mt-2 space-y-1 text-[#6e6e73] dark:text-slate-300">
                         <div>
-                          &middot; <strong className="text-[#1d1d1f] dark:text-white">Zeitpunkt:</strong> Sobald die Aktie bei <strong>${(entry + riskPerShare).toFixed(2)} (+1.0R)</strong> notiert.
+                          &middot; <strong className="text-[#1d1d1f] dark:text-white">Zeitpunkt:</strong> Sobald die Aktie bei <strong>{fmtSetupPrice(entry + riskPerShare)} (+1.0R)</strong> notiert.
                         </div>
                         <div>
                           &middot; <strong className="text-[#1d1d1f] dark:text-white">Zusatz-Stückzahl (+50%):</strong> <strong>+{Math.max(1, Math.round(dynamicShares * 0.5))} Aktien</strong> nachkaufen (Gesamt: {dynamicShares + Math.max(1, Math.round(dynamicShares * 0.5))} Stk).
                         </div>
                         <div>
-                          &middot; <strong className="text-[#1d1d1f] dark:text-white">Kombinierter 0€-Risiko-Stop:</strong> Stop für alle Stücke auf <strong>${((dynamicShares * entry + Math.max(1, Math.round(dynamicShares * 0.5)) * (entry + riskPerShare)) / (dynamicShares + Math.max(1, Math.round(dynamicShares * 0.5)))).toFixed(2)}</strong> ziehen.
+                          &middot; <strong className="text-[#1d1d1f] dark:text-white">Kombinierter 0€-Risiko-Stop:</strong> Stop für alle Stücke auf <strong>{fmtSetupPrice((dynamicShares * entry + Math.max(1, Math.round(dynamicShares * 0.5)) * (entry + riskPerShare)) / (dynamicShares + Math.max(1, Math.round(dynamicShares * 0.5))))}</strong> ziehen.
                         </div>
                       </div>
                     </div>

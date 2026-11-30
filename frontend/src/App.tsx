@@ -1851,7 +1851,7 @@ function AppContent() {
                 >
                   <Bot size={14} className={isChatOpen ? "text-white dark:text-slate-900" : "text-slate-700 dark:text-slate-300"} />
                   <span className="hidden 2xl:inline">Broker Freund</span>
-                  <span className="rounded-full bg-emerald-500/15 px-1.5 py-0.5 text-[9px] font-semibold text-emerald-700 dark:text-emerald-400">
+                  <span className="shrink-0 whitespace-nowrap rounded-full bg-emerald-500/15 px-2 py-0.5 text-[9px] font-semibold text-emerald-700 dark:text-emerald-400">
                     KI Desk
                   </span>
                 </button>
@@ -1915,7 +1915,7 @@ function AppContent() {
                     title="Dunkler Modus"
                     className={`rounded-[0.75rem] px-2 py-1.5 transition-colors ${
                       theme === "dark"
-                        ? "bg-white text-black"
+                        ? "bg-[#0071e3] text-white shadow-xs"
                         : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                     }`}
                   >

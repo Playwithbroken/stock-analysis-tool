@@ -735,7 +735,7 @@ export default function AnalysisResult({
                     {formatStockPrice(liveQuote?.price ?? price_data?.current_price)}
                   </div>
                   <div
-                    className={`text-base sm:text-lg ${(chartStats?.changePct ?? price_data?.change_1y ?? 0) >= 0 ? "text-emerald-700 dark:text-emerald-400" : "text-red-700 dark:text-red-400"}`}
+                    className={`whitespace-nowrap text-base sm:text-lg ${(chartStats?.changePct ?? price_data?.change_1y ?? 0) >= 0 ? "text-emerald-700 dark:text-emerald-400" : "text-red-700 dark:text-red-400"}`}
                   >
                     {formatPercent(chartStats?.changePct ?? price_data?.change_1y)} ({chartStats?.label ?? "1Y"})
                   </div>
@@ -1267,7 +1267,7 @@ export default function AnalysisResult({
                 />
                 <MetricCard
                   label="4Q Pattern"
-                  value={`${earningsHistory.filter((item: any) => item.status === "beat").length} Beat / ${earningsHistory.filter((item: any) => item.status === "miss").length} Miss`}
+                  value={`${earningsHistory.slice(0, 4).filter((item: any) => item.status === "beat").length} Beat / ${earningsHistory.slice(0, 4).filter((item: any) => item.status === "miss").length} Miss`}
                 />
                 <MetricCard
                   label="Revenue YoY"

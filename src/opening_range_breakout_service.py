@@ -61,16 +61,11 @@ class OpeningRangeBreakoutService:
             last_date = unique_dates[-1]
             last_day_df = df[df["Date"] == last_date]
 
-            if last_day_df.empty or len(last_day_df) < 3:
-                # If current day just opened or has too few bars, look at previous full session
-                if len(unique_dates) >= 2:
-                    last_date = unique_dates[-2]
-                    last_day_df = df[df["Date"] == last_date]
-                else:
-                    return None
-
-            # Calculate candles count for opening range (5-min candles: 15m=3, 30m=6)
+            # Never silently fall back to yesterday's session when today just opened or market is closed
             candles_needed = max(2, or_minutes // 5)
+            if last_day_df.empty or len(last_day_df) < candles_needed:
+                return None
+
             or_df = last_day_df.iloc[:candles_needed]
             if len(or_df) < 2:
                 return None
@@ -86,8 +81,21 @@ class OpeningRangeBreakoutService:
             latest_bar = last_day_df.iloc[-1]
             latest_volume = float(latest_bar["Volume"])
 
-            # Compute Relative Volume (compare with other days at same period if possible)
-            avg_bar_volume = float(df["Volume"].mean()) if not df["Volume"].empty else 1.0
+            # Compute Time-of-Day Relative Volume (TOD-RVOL) against same 5m bar on prior sessions
+            prior_df = df[df["Date"] != last_date]
+            tod_baseline = 0.0
+            try:
+                latest_ts = last_day_df.index[-1]
+                same_tod = prior_df[
+                    (prior_df.index.hour == latest_ts.hour)
+                    & (prior_df.index.minute == latest_ts.minute)
+                ]
+                if len(same_tod) >= 2 and float(same_tod["Volume"].mean()) > 0:
+                    tod_baseline = float(same_tod["Volume"].mean())
+            except Exception:
+                tod_baseline = 0.0
+
+            avg_bar_volume = tod_baseline if tod_baseline > 0 else (float(df["Volume"].mean()) if not df["Volume"].empty else 1.0)
             rv = round(latest_volume / avg_bar_volume, 2) if avg_bar_volume > 0 else 1.0
 
             # Target 1 (1.0x OR range above ORB High for long, below ORB Low for short)
@@ -98,23 +106,23 @@ class OpeningRangeBreakoutService:
             target_1_short = round(orb_low - (1.0 * orb_range), 2)
             stop_short = orb_mid
 
-            # Breakout state evaluation
+            # Breakout state evaluation (require TOD-RVOL >= 1.15 for confirmed live breakout)
             buffer_pct = 0.0015  # 0.15% buffer
             is_breakout_long = current_spot > (orb_high * (1.0 + buffer_pct))
             is_breakdown_short = current_spot < (orb_low * (1.0 - buffer_pct))
 
             if is_breakout_long:
-                state = "BULLISH_BREAKOUT"
-                badge = "🚀 BULLISH BREAKOUT"
+                vol_confirmed = rv >= 1.15
+                state = "BULLISH_BREAKOUT" if vol_confirmed else "LOW_VOL_BREAKOUT"
+                badge = "🚀 BULLISH BREAKOUT" if vol_confirmed else "⚠️ DÜNNES VOL. BREAKOUT"
                 direction = "long"
                 dist_pct = round(((current_spot - orb_high) / orb_high) * 100, 2)
-                vol_confirmed = rv >= 1.20
             elif is_breakdown_short:
-                state = "BEARISH_BREAKDOWN"
-                badge = "⚡ BEARISH BREAKDOWN"
+                vol_confirmed = rv >= 1.15
+                state = "BEARISH_BREAKDOWN" if vol_confirmed else "LOW_VOL_BREAKDOWN"
+                badge = "⚡ BEARISH BREAKDOWN" if vol_confirmed else "⚠️ DÜNNES VOL. BREAKDOWN"
                 direction = "short"
                 dist_pct = round(((orb_low - current_spot) / orb_low) * 100, 2)
-                vol_confirmed = rv >= 1.20
             else:
                 state = "INSIDE_RANGE"
                 badge = "⏳ INSIDE RANGE"
@@ -166,6 +174,7 @@ class OpeningRangeBreakoutService:
         clean_tickers = list(dict.fromkeys([t.upper().strip() for t in tickers if t]))
         breakouts = []
         breakdowns = []
+        low_volume_breakouts = []
         inside_range = []
 
         for sym in clean_tickers:
@@ -173,10 +182,12 @@ class OpeningRangeBreakoutService:
             if not data:
                 continue
 
-            if data["state"] == "BULLISH_BREAKOUT":
+            if data["state"] == "BULLISH_BREAKOUT" and data.get("volume_confirmed"):
                 breakouts.append(data)
-            elif data["state"] == "BEARISH_BREAKDOWN":
+            elif data["state"] == "BEARISH_BREAKDOWN" and data.get("volume_confirmed"):
                 breakdowns.append(data)
+            elif data["state"] in {"LOW_VOL_BREAKOUT", "LOW_VOL_BREAKDOWN"}:
+                low_volume_breakouts.append(data)
             else:
                 inside_range.append(data)
 
@@ -188,8 +199,10 @@ class OpeningRangeBreakoutService:
             "or_minutes": or_minutes,
             "breakouts_count": len(breakouts),
             "breakdowns_count": len(breakdowns),
+            "low_volume_count": len(low_volume_breakouts),
             "breakouts": breakouts,
             "breakdowns": breakdowns,
+            "low_volume_breakouts": low_volume_breakouts,
             "inside_range_count": len(inside_range),
             "timestamp": datetime.now(timezone.utc).isoformat(),
         }

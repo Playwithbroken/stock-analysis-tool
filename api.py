@@ -9083,6 +9083,9 @@ class StrategyBacktestRequest(BaseModel):
     risk_pct: float = 1.0
     rr_ratio: float = 2.0
     venue: str = "eix"  # eix | gettex_xetra
+    use_atr_stop: bool = True
+    use_regime_filter: bool = True
+    use_smart_cushion: bool = True
 
 
 def _run_walk_forward_backtest_sync(req: StrategyBacktestRequest) -> Dict[str, Any]:
@@ -9108,6 +9111,7 @@ def _run_walk_forward_backtest_sync(req: StrategyBacktestRequest) -> Dict[str, A
     # Precompute causal indicators (no lookahead!)
     sma20 = np.full(n, np.nan)
     sma50 = np.full(n, np.nan)
+    sma200 = np.full(n, np.nan)
     vol20 = np.full(n, np.nan)
     rsi14 = np.full(n, 50.0)
     atr14 = np.full(n, np.nan)
@@ -9118,6 +9122,8 @@ def _run_walk_forward_backtest_sync(req: StrategyBacktestRequest) -> Dict[str, A
             vol20[i] = float(np.mean(vols[i - 19 : i + 1]))
         if i >= 49:
             sma50[i] = float(np.mean(closes[i - 49 : i + 1]))
+        if i >= 199:
+            sma200[i] = float(np.mean(closes[i - 199 : i + 1]))
         if i >= 14:
             deltas = np.diff(closes[i - 14 : i + 1])
             gains = np.maximum(deltas, 0.0)
@@ -9138,6 +9144,9 @@ def _run_walk_forward_backtest_sync(req: StrategyBacktestRequest) -> Dict[str, A
     start_cap = max(500.0, float(req.starting_capital_eur or 10000.0))
     risk_pct = max(0.25, min(5.0, float(req.risk_pct or 1.0)))
     rr = max(1.2, min(5.0, float(req.rr_ratio or 2.0)))
+    use_atr_stop = bool(getattr(req, "use_atr_stop", True))
+    use_regime_filter = bool(getattr(req, "use_regime_filter", True))
+    use_smart_cushion = bool(getattr(req, "use_smart_cushion", True))
 
     equity_net = start_cap
     peak_eq = start_cap
@@ -9158,6 +9167,8 @@ def _run_walk_forward_backtest_sync(req: StrategyBacktestRequest) -> Dict[str, A
     pos_entry = 0.0
     pos_stop = 0.0
     pos_tp = 0.0
+    pos_risk_dist = 0.0
+    pos_cushion_armed = False
     pos_shares = 0
     pos_entry_idx = 0
     pos_entry_date = ""
@@ -9168,12 +9179,21 @@ def _run_walk_forward_backtest_sync(req: StrategyBacktestRequest) -> Dict[str, A
         l_px = lows[i]
 
         if in_pos:
+            # Smart-Cushion: once +1.0R is reached, lift/tighten stop to -0.25R (instead of harsh 0R whipsaw)
+            if use_smart_cushion and not pos_cushion_armed and pos_risk_dist > 0:
+                if pos_dir == "LONG" and h_px >= pos_entry + pos_risk_dist:
+                    pos_cushion_armed = True
+                    pos_stop = max(pos_stop, pos_entry - 0.25 * pos_risk_dist)
+                elif pos_dir == "SHORT" and l_px <= pos_entry - pos_risk_dist:
+                    pos_cushion_armed = True
+                    pos_stop = min(pos_stop, pos_entry + 0.25 * pos_risk_dist)
+
             exit_px: Optional[float] = None
             exit_reason = ""
             if pos_dir == "LONG":
                 if l_px <= pos_stop:
                     exit_px = pos_stop
-                    exit_reason = "SL"
+                    exit_reason = "CUSHION (-0.25R)" if pos_cushion_armed else "SL"
                 elif h_px >= pos_tp:
                     exit_px = pos_tp
                     exit_reason = "TP"
@@ -9183,7 +9203,7 @@ def _run_walk_forward_backtest_sync(req: StrategyBacktestRequest) -> Dict[str, A
             else:
                 if h_px >= pos_stop:
                     exit_px = pos_stop
-                    exit_reason = "SL"
+                    exit_reason = "CUSHION (-0.25R)" if pos_cushion_armed else "SL"
                 elif l_px <= pos_tp:
                     exit_px = pos_tp
                     exit_reason = "TP"
@@ -9248,24 +9268,27 @@ def _run_walk_forward_backtest_sync(req: StrategyBacktestRequest) -> Dict[str, A
             prev_high20 = float(np.max(highs[i - 20 : i])) if i >= 20 else c_px
             prev_low20 = float(np.min(lows[i - 20 : i])) if i >= 20 else c_px
             rvol = (vols[i] / vol20[i]) if (vol20[i] and vol20[i] > 0) else 1.0
+            macro_ma = sma200[i] if not np.isnan(sma200[i]) else sma50[i]
+            long_regime_ok = (not use_regime_filter) or (c_px >= macro_ma)
+            short_regime_ok = (not use_regime_filter) or (c_px <= macro_ma)
 
             if req.strategy == "momentum_breakout":
-                if c_px > sma20[i] and sma20[i] > sma50[i] and c_px >= prev_high20 * 0.995 and rsi14[i] < 73 and rvol >= 1.05:
+                if long_regime_ok and c_px > sma20[i] and sma20[i] > sma50[i] and c_px >= prev_high20 * 0.995 and rsi14[i] < 73 and rvol >= 1.05:
                     sig_dir = "LONG"
             elif req.strategy == "rsi_pullback":
-                if c_px > sma50[i] * 0.96 and rsi14[i] <= 38.0 and closes[i] > closes[i - 1]:
+                if long_regime_ok and c_px > sma50[i] * 0.96 and rsi14[i] <= 38.0 and closes[i] > closes[i - 1]:
                     sig_dir = "LONG"
             elif req.strategy == "short_breakdown":
-                if c_px < sma20[i] and sma20[i] < sma50[i] and c_px <= prev_low20 * 1.005 and rsi14[i] > 28:
+                if short_regime_ok and c_px < sma20[i] and sma20[i] < sma50[i] and c_px <= prev_low20 * 1.005 and rsi14[i] > 28 and rvol >= 1.0:
                     sig_dir = "SHORT"
             else:  # combo_long_short
-                if c_px > sma20[i] and sma20[i] > sma50[i] and c_px >= prev_high20 * 0.995 and rsi14[i] < 73:
+                if long_regime_ok and c_px > sma20[i] and sma20[i] > sma50[i] and c_px >= prev_high20 * 0.995 and rsi14[i] < 73 and rvol >= 1.0:
                     sig_dir = "LONG"
-                elif c_px < sma20[i] and sma20[i] < sma50[i] and c_px <= prev_low20 * 1.005 and rsi14[i] > 28:
+                elif short_regime_ok and c_px < sma20[i] and sma20[i] < sma50[i] and c_px <= prev_low20 * 1.005 and rsi14[i] > 28 and rvol >= 1.0:
                     sig_dir = "SHORT"
 
             if sig_dir:
-                stop_dist_local = max(atr14[i] * 1.6, c_px * 0.022)
+                stop_dist_local = max(atr14[i] * 1.5, c_px * 0.018) if use_atr_stop else (c_px * 0.03)
                 risk_budget_eur = (equity_net * risk_pct) / 100.0
                 stop_dist_eur = stop_dist_local * fx_to_eur
                 shares = max(1, int(risk_budget_eur // max(stop_dist_eur, 0.05)))
@@ -9276,6 +9299,8 @@ def _run_walk_forward_backtest_sync(req: StrategyBacktestRequest) -> Dict[str, A
                 in_pos = True
                 pos_dir = sig_dir
                 pos_entry = c_px
+                pos_risk_dist = stop_dist_local
+                pos_cushion_armed = False
                 pos_shares = shares
                 pos_entry_idx = i
                 pos_entry_date = dates[i]
@@ -9310,6 +9335,21 @@ def _run_walk_forward_backtest_sync(req: StrategyBacktestRequest) -> Dict[str, A
     expectancy_eur = round(net_return_eur / total_trades, 2) if total_trades > 0 else 0.0
     bh_return_pct = round(((closes[-1] / bh_start_price) - 1.0) * 100.0, 2) if bh_start_price > 0 else 0.0
 
+    latest_atr_val = float(atr14[-1]) if not np.isnan(atr14[-1]) else (closes[-1] * 0.022)
+    suggested_stop_pct = round(max(1.8, min(8.0, ((latest_atr_val * 1.5) / closes[-1]) * 100.0)), 2) if closes[-1] > 0 else 3.0
+    entry_rules_map = {
+        "momentum_breakout": "Schlusskurs > SMA20 > SMA50, 20-Tage-Hoch-Ausbruch, RSI < 73, RVOL ≥ 1,05x",
+        "rsi_pullback": "Aufwärtstrend (über SMA50), RSI(14) ≤ 38 & grüne Umkehrkerze",
+        "short_breakdown": "Schlusskurs < SMA20 < SMA50, 20-Tage-Tief-Bruch, RSI > 28, RVOL ≥ 1,0x",
+        "combo_long_short": "Long bei 20T-Breakout im Aufwärtstrend, Short bei 20T-Breakdown im Abwärtstrend",
+    }
+    rules_summary = {
+        "entry_rule": entry_rules_map.get(req.strategy, entry_rules_map["combo_long_short"])
+        + (" · SMA200-Regimefilter aktiv" if use_regime_filter else ""),
+        "stop_model": f"Volatilitäts-adaptiv 1,5× ATR(14) (aktuell ~{suggested_stop_pct:.1f} %)" if use_atr_stop else "Fixer 3,0 % Stop-Loss",
+        "exit_rule": f"TP bei {rr:.1f}R · Time-Stop 20T" + (" · Smart-Cushion (-0,25R ab +1,0R)" if use_smart_cushion else ""),
+    }
+
     return {
         "ticker": sym,
         "strategy": req.strategy,
@@ -9331,6 +9371,10 @@ def _run_walk_forward_backtest_sync(req: StrategyBacktestRequest) -> Dict[str, A
         "net_return_after_tax_eur": net_return_eur,
         "net_return_after_tax_pct": net_return_pct,
         "buy_and_hold_return_pct": bh_return_pct,
+        "suggested_stop_pct": suggested_stop_pct,
+        "suggested_rr": rr,
+        "suggested_direction": "SHORT" if req.strategy == "short_breakdown" else "LONG",
+        "rules_summary": rules_summary,
         "equity_curve": equity_curve,
         "recent_trades": list(reversed(trades_log[-12:])),
     }
@@ -11204,37 +11248,70 @@ async def get_signal_scoreboard():
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
-@app.get("/api/trading/paper-dashboard")
-async def get_paper_trading_dashboard():
+_PAPER_DASHBOARD_CACHE: Dict[str, Any] = {"ts": 0.0, "payload": None, "refreshing": False}
+_PAPER_DASHBOARD_FRESH_TTL = int(os.getenv("PAPER_DASHBOARD_CACHE_TTL_SECONDS", "60"))
+_PAPER_DASHBOARD_STALE_TTL = int(os.getenv("PAPER_DASHBOARD_STALE_TTL_SECONDS", "300"))
+
+
+async def _compute_paper_dashboard_payload() -> Dict[str, Any]:
+    items = get_portfolio_manager().get_signal_watch_items()
+    snapshot = get_public_signal_service().build_watchlist_snapshot(items)
+    settings = get_portfolio_manager().get_signal_score_settings()
+    scoreboard = await get_signal_score_service().build_scoreboard(snapshot, settings)
+    news_context = _get_paper_news_context(snapshot)
+    dashboard = get_paper_trading_service().build_dashboard(scoreboard, settings, news_context)
+    scoped_dashboard = attach_scope(dashboard, paper_scope())
+    audited_dashboard = _audit_and_attach(
+        scoped_dashboard,
+        event_type="recommendation_snapshot",
+        subject="paper-dashboard",
+        decision=str((dashboard.get("paper_autopilot_profile") or {}).get("recommendation_tone") or "paper_review"),
+        data_as_of=dashboard.get("generated_at"),
+        source_status=str((scoreboard.get("meta") or {}).get("status") or "mixed_sources"),
+        model_version="paper-dashboard.v2",
+        rule_version="paper-risk-and-selection.v2",
+        user_action="paper_dashboard_requested",
+        audit_payload={
+            "generated_at": dashboard.get("generated_at"),
+            "playbooks": dashboard.get("playbooks") or [],
+            "strategy_readiness": dashboard.get("strategy_readiness") or [],
+            "strategy_candidate_coverage": dashboard.get("strategy_candidate_coverage") or [],
+            "paper_autopilot_profile": dashboard.get("paper_autopilot_profile") or {},
+            "rules": dashboard.get("rules") or {},
+            "decision_scope": scoped_dashboard.get("decision_scope"),
+        },
+    )
+    payload = convert_numpy_types(audited_dashboard)
+    _PAPER_DASHBOARD_CACHE["payload"] = payload
+    _PAPER_DASHBOARD_CACHE["ts"] = time.time()
+    return payload
+
+
+async def _refresh_paper_dashboard_bg() -> None:
+    if _PAPER_DASHBOARD_CACHE.get("refreshing"):
+        return
+    _PAPER_DASHBOARD_CACHE["refreshing"] = True
     try:
-        items = get_portfolio_manager().get_signal_watch_items()
-        snapshot = get_public_signal_service().build_watchlist_snapshot(items)
-        settings = get_portfolio_manager().get_signal_score_settings()
-        scoreboard = await get_signal_score_service().build_scoreboard(snapshot, settings)
-        news_context = _get_paper_news_context(snapshot)
-        dashboard = get_paper_trading_service().build_dashboard(scoreboard, settings, news_context)
-        scoped_dashboard = attach_scope(dashboard, paper_scope())
-        audited_dashboard = _audit_and_attach(
-            scoped_dashboard,
-            event_type="recommendation_snapshot",
-            subject="paper-dashboard",
-            decision=str((dashboard.get("paper_autopilot_profile") or {}).get("recommendation_tone") or "paper_review"),
-            data_as_of=dashboard.get("generated_at"),
-            source_status=str((scoreboard.get("meta") or {}).get("status") or "mixed_sources"),
-            model_version="paper-dashboard.v2",
-            rule_version="paper-risk-and-selection.v2",
-            user_action="paper_dashboard_requested",
-            audit_payload={
-                "generated_at": dashboard.get("generated_at"),
-                "playbooks": dashboard.get("playbooks") or [],
-                "strategy_readiness": dashboard.get("strategy_readiness") or [],
-                "strategy_candidate_coverage": dashboard.get("strategy_candidate_coverage") or [],
-                "paper_autopilot_profile": dashboard.get("paper_autopilot_profile") or {},
-                "rules": dashboard.get("rules") or {},
-                "decision_scope": scoped_dashboard.get("decision_scope"),
-            },
-        )
-        return convert_numpy_types(audited_dashboard)
+        await _compute_paper_dashboard_payload()
+    except Exception as exc:
+        logger.debug("Background paper dashboard refresh failed: %s", exc)
+    finally:
+        _PAPER_DASHBOARD_CACHE["refreshing"] = False
+
+
+@app.get("/api/trading/paper-dashboard")
+async def get_paper_trading_dashboard(force_refresh: bool = False):
+    try:
+        now = time.time()
+        cached_payload = _PAPER_DASHBOARD_CACHE.get("payload")
+        age = now - float(_PAPER_DASHBOARD_CACHE.get("ts") or 0.0)
+        if not force_refresh and cached_payload is not None:
+            if age < _PAPER_DASHBOARD_FRESH_TTL:
+                return cached_payload
+            if age < _PAPER_DASHBOARD_STALE_TTL:
+                asyncio.create_task(_refresh_paper_dashboard_bg())
+                return cached_payload
+        return await _compute_paper_dashboard_payload()
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 

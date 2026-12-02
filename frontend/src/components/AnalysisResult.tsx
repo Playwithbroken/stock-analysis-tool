@@ -1,6 +1,6 @@
 import React from "react";
 import PriceChart from "./PriceChart";
-import ScalableOrderTicket from "./ScalableOrderTicket";
+import ScalableOrderTicket, { type TicketPreset } from "./ScalableOrderTicket";
 import StrategyBacktester from "./StrategyBacktester";
 import BullBearDebate from "./BullBearDebate";
 import DCFValuationModel from "./DCFValuationModel";
@@ -181,6 +181,7 @@ export default function AnalysisResult({
   onSelectTicker,
 }: AnalysisResultProps) {
   const [isModalOpen, setIsModalOpen] = React.useState(false);
+  const [ticketPreset, setTicketPreset] = React.useState<TicketPreset | null>(null);
   const [alertModalOpen, setAlertModalOpen] = React.useState(false);
   const alertDialogRef = useAccessibleDialog<HTMLDivElement>(
     alertModalOpen,
@@ -1035,13 +1036,28 @@ export default function AnalysisResult({
                 currentPriceUsd={liveQuote?.price ?? price_data?.current_price}
                 sourceCurrency={sourceCurrency}
                 scoreValue={scoreValue}
+                technicalScore={technicalScore}
+                volumeRatio={
+                  data.technical_indicators?.volume_ratio ??
+                  data.analysis?.technical?.volume_ratio ??
+                  price_data?.volume_ratio ??
+                  null
+                }
+                daysToEarnings={
+                  typeof data.earnings_catalyst?.days_until === "number"
+                    ? data.earnings_catalyst.days_until
+                    : typeof data.upcoming_earnings?.days_until === "number"
+                      ? data.upcoming_earnings.days_until
+                      : null
+                }
                 change1w={price_data?.change_1w}
                 rsi={data.technical_indicators?.rsi ?? data.analysis?.technical?.rsi ?? null}
                 volatilityAnnual={data.volatility?.volatility_annual}
+                externalPreset={ticketPreset}
                 portfolios={portfolios}
                 onAddToPortfolio={onAddHolding}
               />
-              <StrategyBacktester ticker={data.ticker} />
+              <StrategyBacktester ticker={data.ticker} onApplyToTicket={setTicketPreset} />
             </>
           )}
 
@@ -1682,7 +1698,7 @@ export default function AnalysisResult({
 
             <button
               onClick={exportToPDF}
-              className="group flex w-full items-center justify-center gap-2 rounded-[1.4rem] border border-black/8 bg-[#1d1d1f] py-4 text-xs font-semibold uppercase tracking-widest text-white transition-all hover:bg-black dark:border-white/10 dark:bg-white dark:text-slate-950 dark:hover:bg-slate-200"
+              className="group mb-20 flex w-full items-center justify-center gap-2 rounded-[1.4rem] border border-black/8 bg-[#1d1d1f] py-4 text-xs font-semibold uppercase tracking-widest text-white transition-all hover:bg-black dark:border-white/10 dark:bg-white dark:text-slate-950 dark:hover:bg-slate-200 xl:mb-16"
             >
               <Download
                 size={16}

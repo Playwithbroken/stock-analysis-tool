@@ -15,21 +15,41 @@ import {
 import { useCurrency } from "../context/CurrencyContext";
 import { addManualFifoLot } from "../lib/fifoTaxLots";
 
+export interface TicketPreset {
+  direction: "LONG" | "SHORT";
+  stopPct: number;
+  rrRatio: number;
+  label?: string;
+  ts: number;
+}
+
 interface ScalableOrderTicketProps {
   ticker: string;
   companyName?: string;
   currentPriceUsd?: number | null;
   sourceCurrency?: string;
   scoreValue: number;
+  technicalScore?: number | null;
+  volumeRatio?: number | null;
+  daysToEarnings?: number | null;
   change1w?: number | null;
   rsi?: number | null;
   volatilityAnnual?: number | null;
+  externalPreset?: TicketPreset | null;
   portfolios?: Array<{ id: string; name: string }>;
   onAddToPortfolio?: (
     portfolioId: string,
     holding: { ticker: string; shares: number; buyPrice?: number; purchaseDate?: string },
   ) => Promise<void> | void;
 }
+
+const fmtDe = (val: number, decimals = 2) =>
+  Number.isFinite(val)
+    ? val.toLocaleString("de-DE", {
+        minimumFractionDigits: decimals,
+        maximumFractionDigits: decimals,
+      })
+    : "0,00";
 
 type Venue = "eix" | "gettex_xetra";
 
@@ -148,9 +168,13 @@ export default function ScalableOrderTicket({
   currentPriceUsd,
   sourceCurrency = "USD",
   scoreValue,
+  technicalScore,
+  volumeRatio,
+  daysToEarnings,
   change1w,
   rsi,
   volatilityAnnual,
+  externalPreset,
   portfolios = [],
   onAddToPortfolio,
 }: ScalableOrderTicketProps) {
@@ -160,6 +184,11 @@ export default function ScalableOrderTicket({
   const [direction, setDirection] = useState<"LONG" | "SHORT">("LONG");
   const [rrRatio, setRrRatio] = useState<number>(2.0);
   const [venue, setVenue] = useState<Venue>("eix");
+  const [customEntry, setCustomEntry] = useState<string>("");
+  const [customStop, setCustomStop] = useState<string>("");
+  const [customTp2, setCustomTp2] = useState<string>("");
+  const [activePresetLabel, setActivePresetLabel] = useState<string | null>(null);
+  const [edgeLevels, setEdgeLevels] = useState<{ val?: number; poc?: number; putWall?: number } | null>(null);
   const [copied, setCopied] = useState(false);
   const [addedToPortfolio, setAddedToPortfolio] = useState(false);
   const [addingPortfolio, setAddingPortfolio] = useState(false);
@@ -175,6 +204,54 @@ export default function ScalableOrderTicket({
   const [apiOrderBusy, setApiOrderBusy] = useState(false);
   const [apiOrderFeedback, setApiOrderFeedback] = useState<string | null>(null);
   const [dailyGuard, setDailyGuard] = useState<DailyGuardState>(() => loadDailyGuard());
+
+  // Reset custom overrides on ticker change
+  useEffect(() => {
+    setCustomEntry("");
+    setCustomStop("");
+    setCustomTp2("");
+    setActivePresetLabel(null);
+    setAddedToPortfolio(false);
+  }, [ticker]);
+
+  // Fetch VAL / POC / Put-Wall once per ticker for 1-click level presets
+  useEffect(() => {
+    if (!ticker) return;
+    let active = true;
+    const sym = ticker.toUpperCase();
+    Promise.allSettled([
+      fetch(`/api/trading/volume-profile/${encodeURIComponent(sym)}`).then((r) => (r.ok ? r.json() : null)),
+      fetch(`/api/trading/gex/${encodeURIComponent(sym)}`).then((r) => (r.ok ? r.json() : null)),
+    ]).then(([vpRes, gexRes]) => {
+      if (!active) return;
+      const vp = vpRes.status === "fulfilled" ? vpRes.value : null;
+      const gex = gexRes.status === "fulfilled" ? gexRes.value : null;
+      setEdgeLevels({
+        val: typeof vp?.val_price === "number" ? vp.val_price : undefined,
+        poc: typeof vp?.poc_price === "number" ? vp.poc_price : undefined,
+        putWall: typeof gex?.put_wall === "number" ? gex.put_wall : undefined,
+      });
+    });
+    return () => {
+      active = false;
+    };
+  }, [ticker]);
+
+  // Apply external preset from StrategyBacktester
+  useEffect(() => {
+    if (!externalPreset || !currentPriceUsd || currentPriceUsd <= 0) return;
+    const spotDisplay = convert(Number(currentPriceUsd), sourceCurrency);
+    setDirection(externalPreset.direction);
+    setRrRatio(externalPreset.rrRatio);
+    setCustomEntry("");
+    const stopPx =
+      externalPreset.direction === "LONG"
+        ? spotDisplay * (1 - externalPreset.stopPct / 100)
+        : spotDisplay * (1 + externalPreset.stopPct / 100);
+    setCustomStop(stopPx.toFixed(2));
+    setCustomTp2("");
+    setActivePresetLabel(externalPreset.label || "Backtest-Setup geladen");
+  }, [externalPreset, currentPriceUsd, sourceCurrency, convert]);
 
   useEffect(() => {
     if (!ticker) return;
@@ -214,20 +291,45 @@ export default function ScalableOrderTicket({
     if (!spotRaw || spotRaw <= 0) return null;
 
     const spotDisplay = convert(spotRaw, sourceCurrency);
-    // Estimate realistic stop distance from annual volatility (fallback 3.5%)
+    // Estimate realistic ATR-like stop distance from annual volatility (fallback 3.5%)
     const volPct = Number(volatilityAnnual || 0);
-    const stopPct = volPct > 0 ? Math.max(2.0, Math.min(8.0, (volPct / 16) * 1.4)) : 3.5;
+    const autoStopPct = volPct > 0 ? Math.max(2.0, Math.min(8.0, (volPct / 16) * 1.4)) : 3.5;
 
-    const limitEntry = spotDisplay;
-    const stopPrice =
+    const parsedEntry = Number(String(customEntry).replace(",", "."));
+    const limitEntry = Number.isFinite(parsedEntry) && parsedEntry > 0 ? parsedEntry : spotDisplay;
+
+    const autoStopPrice =
       direction === "LONG"
-        ? limitEntry * (1 - stopPct / 100)
-        : limitEntry * (1 + stopPct / 100);
+        ? limitEntry * (1 - autoStopPct / 100)
+        : limitEntry * (1 + autoStopPct / 100);
+    const parsedStop = Number(String(customStop).replace(",", "."));
+    const stopValid =
+      Number.isFinite(parsedStop) &&
+      parsedStop > 0 &&
+      ((direction === "LONG" && parsedStop < limitEntry) ||
+        (direction === "SHORT" && parsedStop > limitEntry));
+    const stopPrice = stopValid ? parsedStop : autoStopPrice;
+
     const riskPerShare = Math.max(0.01, Math.abs(limitEntry - stopPrice));
-    const targetPrice =
+    const stopPct = (riskPerShare / limitEntry) * 100;
+
+    const tp1Price =
+      direction === "LONG"
+        ? limitEntry + riskPerShare * 1.5
+        : Math.max(0.01, limitEntry - riskPerShare * 1.5);
+
+    const autoTp2 =
       direction === "LONG"
         ? limitEntry + riskPerShare * rrRatio
         : Math.max(0.01, limitEntry - riskPerShare * rrRatio);
+    const parsedTp2 = Number(String(customTp2).replace(",", "."));
+    const tp2Valid =
+      Number.isFinite(parsedTp2) &&
+      parsedTp2 > 0 &&
+      ((direction === "LONG" && parsedTp2 > limitEntry) ||
+        (direction === "SHORT" && parsedTp2 < limitEntry));
+    const targetPrice = tp2Valid ? parsedTp2 : autoTp2;
+    const effectiveRR = Math.abs(targetPrice - limitEntry) / riskPerShare;
 
     const riskBudget = (capitalEur * riskPct) / 100;
     const shares = Math.max(1, Math.floor(riskBudget / riskPerShare));
@@ -245,10 +347,32 @@ export default function ScalableOrderTicket({
     const netProfitAfterTax = profitBeforeTax - taxAmount;
     const maxLossTotal = shares * riskPerShare + roundtripFee;
 
+    // 2-Stage Scale-Out Planner: 50% at TP1 (+1.5R) + Stop -> BE, 50% Runner -> TP2
+    const half1Shares = Math.max(1, Math.floor(shares / 2));
+    const half2Shares = Math.max(0, shares - half1Shares);
+    const half1Vol = half1Shares * tp1Price;
+    const half2Vol = half2Shares * targetPrice;
+    const splitFeeWarn =
+      venue === "eix" &&
+      shares >= 2 &&
+      (half1Vol < 250 || (half2Shares > 0 && half2Vol < 250));
+    const scaleOutGross =
+      half1Shares * Math.abs(tp1Price - limitEntry) +
+      half2Shares * Math.abs(targetPrice - limitEntry);
+    const scaleOutSellFees =
+      (venue === "eix" ? (half1Vol >= 250 ? 0.0 : 0.99) : 1.99) +
+      (half2Shares > 0 ? (venue === "eix" ? (half2Vol >= 250 ? 0.0 : 0.99) : 1.99) : 0.0);
+    const scaleOutFees = feePerLeg + scaleOutSellFees;
+    const scaleOutNet = Math.max(0, scaleOutGross - scaleOutFees) * (1 - taxRate);
+
     return {
+      spotDisplay,
+      autoStopPct,
       limitEntry,
       stopPrice,
+      tp1Price,
       targetPrice,
+      effectiveRR,
       stopPct,
       shares,
       orderVolume,
@@ -259,59 +383,129 @@ export default function ScalableOrderTicket({
       netProfitAfterTax,
       maxLossTotal,
       under250: venue === "eix" && orderVolume < 250,
+      half1Shares,
+      half2Shares,
+      half1Vol,
+      half2Vol,
+      splitFeeWarn,
+      scaleOutNet,
+      scaleOutFees,
     };
-  }, [currentPriceUsd, sourceCurrency, convert, volatilityAnnual, direction, rrRatio, capitalEur, riskPct, venue]);
+  }, [
+    currentPriceUsd,
+    sourceCurrency,
+    convert,
+    volatilityAnnual,
+    direction,
+    rrRatio,
+    capitalEur,
+    riskPct,
+    venue,
+    customEntry,
+    customStop,
+    customTp2,
+  ]);
 
-  // 5-Point Anti-Dummheits-Gate
+  // Strict 5-Point Professional Gate (Spread-to-Stop + Tech/Volume + Earnings-Gap)
   const gates = useMemo(() => {
+    const spreadBps = Number(quoteSpread?.spread_bps ?? 0);
+    const spreadPct = spreadBps / 100;
+    const spreadToStopPct = calc && calc.stopPct > 0 ? (spreadPct / calc.stopPct) * 100 : 0;
+    const spreadHardFail = spreadBps > 25 || spreadToStopPct > 12;
+    const spreadWarn = !spreadHardFail && spreadBps > 15;
+    const timeOk = marketWindow.status === "green" && !spreadHardFail && !spreadWarn;
+
     const isOverextended =
       (rsi != null && ((direction === "LONG" && rsi > 72) || (direction === "SHORT" && rsi < 28))) ||
       (change1w != null && ((direction === "LONG" && change1w > 12) || (direction === "SHORT" && change1w < -12)));
+    const earningsImminent = daysToEarnings != null && daysToEarnings >= 0 && daysToEarnings <= 5;
+    const earningsSoon = daysToEarnings != null && daysToEarnings > 5 && daysToEarnings <= 10;
 
     const scoreOk = direction === "LONG" ? scoreValue >= 55 : scoreValue <= 48;
-    const rrOk = rrRatio >= 2.0;
+    const techOk =
+      technicalScore == null
+        ? true
+        : direction === "LONG"
+          ? technicalScore >= 55
+          : technicalScore <= 45;
+    const volOk = volumeRatio == null ? true : volumeRatio >= 0.85;
+    const techScoreGateOk = scoreOk && techOk && volOk;
+
+    const effRR = calc ? calc.effectiveRR : rrRatio;
+    const rrOk = effRR >= 2.0;
     const feeVolumeOk = calc ? !calc.under250 && riskPct <= 1.5 : false;
-    const timeOk = marketWindow.status === "green";
 
     return [
       {
         label: "Handelszeit & Spread",
         ok: timeOk,
-        warn: marketWindow.status === "amber",
-        detail: marketWindow.label,
+        warn: !spreadHardFail && (marketWindow.status === "amber" || spreadWarn),
+        hardFail: spreadHardFail || marketWindow.status === "red",
+        detail: spreadHardFail
+          ? `Spread frisst Stop! (${fmtDe(spreadBps, 1)} bps = ${fmtDe(spreadToStopPct, 0)}% vom Stop)`
+          : spreadWarn
+            ? `Erhöhter Spread (${fmtDe(spreadBps, 1)} bps) · nur Limit nutzen!`
+            : marketWindow.label,
       },
       {
-        label: "Anti-FOMO / Überdehnung",
-        ok: !isOverextended,
-        warn: false,
-        detail: isOverextended
-          ? "Kurs kurzfristig stark überdehnt – nicht hinterherlaufen, Rücksetzer abwarten!"
-          : "Kein Extrem-FOMO-Anstieg erkannt.",
+        label: "Anti-FOMO & Earnings",
+        ok: !isOverextended && !earningsImminent && !earningsSoon,
+        warn: !isOverextended && !earningsImminent && earningsSoon,
+        hardFail: isOverextended || earningsImminent,
+        detail: earningsImminent
+          ? `Earnings in ${daysToEarnings}T – extremes Gap-Risiko!`
+          : isOverextended
+            ? "Kurs kurzfristig stark überdehnt – Rücksetzer abwarten!"
+            : earningsSoon
+              ? `Earnings in ${daysToEarnings} Tagen – Positionsgröße reduzieren!`
+              : "Kein Extrem-FOMO & kein akutes Earnings-Gap.",
       },
       {
         label: "CRV-Mindestregel (≥ 2:1)",
         ok: rrOk,
         warn: false,
-        detail: `CRV ${rrRatio.toFixed(1)}:1`,
+        hardFail: !rrOk,
+        detail: `CRV ${fmtDe(effRR, 1)}:1`,
       },
       {
-        label: "Analyse-Score passend",
-        ok: scoreOk,
-        warn: false,
-        detail: `Score ${scoreValue.toFixed(0)}/100 für ${direction}`,
+        label: "Technik, Score & Vol.",
+        ok: techScoreGateOk,
+        warn: scoreOk && techOk && !volOk,
+        hardFail: !scoreOk || !techOk,
+        detail: !techOk
+          ? `Technik zu schwach (${Math.round(technicalScore || 0)}%) für ${direction}!`
+          : !volOk
+            ? `Dünnes Volumen (RVOL ${fmtDe(volumeRatio || 0, 2)}x < 0,85x)`
+            : `Score ${scoreValue.toFixed(0)} · Technik ${technicalScore != null ? `${Math.round(technicalScore)}%` : "OK"}`,
       },
       {
         label: "PRIME+ 0€-Grenze & Risiko",
         ok: feeVolumeOk,
         warn: Boolean(calc?.under250),
+        hardFail: riskPct > 1.5,
         detail: calc?.under250
-          ? `Volumen ${calc.orderVolume.toFixed(0)} ${currency} (< 250 € → 0,99 € Gebühr auf EIX)`
-          : `0,00 € auf EIX · Risiko ${riskPct}%`,
+          ? `Volumen ${fmtDe(calc.orderVolume, 0)} ${currency} (< 250 € → 0,99 € Gebühr auf EIX)`
+          : `0,00 € auf EIX · Risiko ${fmtDe(riskPct, 1)}%`,
       },
     ];
-  }, [rsi, change1w, direction, scoreValue, rrRatio, calc, riskPct, marketWindow, currency]);
+  }, [
+    quoteSpread,
+    rsi,
+    change1w,
+    daysToEarnings,
+    direction,
+    scoreValue,
+    technicalScore,
+    volumeRatio,
+    rrRatio,
+    calc,
+    riskPct,
+    marketWindow,
+    currency,
+  ]);
 
   const passedGates = gates.filter((g) => g.ok).length;
+  const hasHardBlocker = gates.some((g) => g.hardFail);
   const isDailyLocked = dailyGuard.losses >= dailyGuard.maxLosses;
 
   if (!calc) return null;
@@ -457,7 +651,7 @@ export default function ScalableOrderTicket({
         <div className="flex flex-wrap items-center gap-2">
           <span
             className={`rounded-full border px-3 py-1 text-[11px] font-extrabold uppercase tracking-[0.12em] ${
-              isDailyLocked
+              isDailyLocked || hasHardBlocker
                 ? "border-rose-500/40 bg-rose-500/15 text-rose-800 dark:text-rose-300"
                 : passedGates >= 4
                   ? "border-emerald-500/35 bg-emerald-500/15 text-emerald-800 dark:text-emerald-300"
@@ -466,9 +660,11 @@ export default function ScalableOrderTicket({
           >
             {isDailyLocked
               ? "TAGESSPERRE AKTIV"
-              : passedGates >= 4
-                ? `A-SETUP FREIGEGEBEN (${passedGates}/5)`
-                : `VORSICHT (${passedGates}/5 GATES)`}
+              : hasHardBlocker
+                ? `NICHT FREIGEGEBEN (${passedGates}/5)`
+                : passedGates >= 4
+                  ? `A-SETUP FREIGEGEBEN (${passedGates}/5)`
+                  : `VORSICHT (${passedGates}/5 GATES)`}
           </span>
           <button
             type="button"
@@ -666,53 +862,186 @@ export default function ScalableOrderTicket({
         </div>
       </div>
 
-      {/* 1:1 Order Numbers */}
-      <div className="mt-4 grid grid-cols-2 gap-3 lg:grid-cols-5">
-        <div className="rounded-2xl border border-black/8 bg-white/80 p-3.5 dark:border-white/10 dark:bg-black/25">
-          <div className="text-[10px] font-extrabold uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400">
-            Limit-Order
+      {/* Earnings-Gap-Risk Warning Banner */}
+      {daysToEarnings != null && daysToEarnings >= 0 && daysToEarnings <= 10 ? (
+        <div
+          className={`mt-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border px-4 py-3 text-xs ${
+            daysToEarnings <= 5
+              ? "border-rose-500/35 bg-rose-500/12 text-rose-900 dark:text-rose-200"
+              : "border-amber-500/35 bg-amber-500/10 text-amber-900 dark:text-amber-200"
+          }`}
+        >
+          <div className="flex items-center gap-2 font-bold">
+            <AlertTriangle size={15} className="shrink-0" />
+            <span>
+              Earnings-Gap-Risiko: Quartalszahlen in{" "}
+              <strong className="font-black">
+                {daysToEarnings === 0 ? "HEUTE" : `${daysToEarnings} Tag${daysToEarnings === 1 ? "" : "en"}`}
+              </strong>{" "}
+              – Stop-Loss schützt NICHT vor Overnight-Gaps! Positionsgröße halbieren oder Zahlen abwarten.
+            </span>
           </div>
-          <div className="mt-1 font-mono text-base font-black text-slate-900 dark:text-white">
-            {calc.limitEntry.toFixed(2)} {currency}
+        </div>
+      ) : null}
+
+      {/* 1-Click Level Presets + Active Preset Badge */}
+      <div className="mt-4 flex flex-wrap items-center gap-1.5">
+        <span className="text-[10px] font-extrabold uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400">
+          Level-Presets:
+        </span>
+        <button
+          type="button"
+          onClick={() => {
+            setCustomEntry("");
+            setCustomStop("");
+            setCustomTp2("");
+            setActivePresetLabel("Live-Spot + Auto-ATR");
+          }}
+          className="rounded-lg border border-black/10 bg-white/80 px-2 py-0.5 text-[10px] font-bold text-slate-700 hover:bg-white dark:border-white/15 dark:bg-white/10 dark:text-slate-200"
+        >
+          Live-Spot ({fmtDe(calc.spotDisplay)})
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            const atrStop =
+              direction === "LONG"
+                ? calc.limitEntry * (1 - calc.autoStopPct / 100)
+                : calc.limitEntry * (1 + calc.autoStopPct / 100);
+            setCustomStop(atrStop.toFixed(2));
+            setActivePresetLabel(`1,5× ATR Stop (${fmtDe(calc.autoStopPct, 1)} %)`);
+          }}
+          className="rounded-lg border border-black/10 bg-white/80 px-2 py-0.5 text-[10px] font-bold text-slate-700 hover:bg-white dark:border-white/15 dark:bg-white/10 dark:text-slate-200"
+        >
+          1,5× ATR Stop
+        </button>
+        {edgeLevels?.val ? (
+          <button
+            type="button"
+            onClick={() => {
+              const lvl = convert(edgeLevels.val!, sourceCurrency);
+              if (direction === "LONG" && lvl < calc.limitEntry) {
+                setCustomStop(lvl.toFixed(2));
+                setActivePresetLabel(`Stop an VAL (${fmtDe(lvl)})`);
+              } else {
+                setCustomEntry(lvl.toFixed(2));
+                setActivePresetLabel(`Limit an VAL (${fmtDe(lvl)})`);
+              }
+            }}
+            className="rounded-lg border border-rose-500/25 bg-rose-500/10 px-2 py-0.5 text-[10px] font-bold text-rose-800 hover:bg-rose-500/20 dark:text-rose-300"
+          >
+            VAL ({fmtDe(convert(edgeLevels.val, sourceCurrency))})
+          </button>
+        ) : null}
+        {edgeLevels?.poc ? (
+          <button
+            type="button"
+            onClick={() => {
+              const lvl = convert(edgeLevels.poc!, sourceCurrency);
+              setCustomEntry(lvl.toFixed(2));
+              setActivePresetLabel(`Limit an POC (${fmtDe(lvl)})`);
+            }}
+            className="rounded-lg border border-amber-500/25 bg-amber-500/10 px-2 py-0.5 text-[10px] font-bold text-amber-800 hover:bg-amber-500/20 dark:text-amber-300"
+          >
+            POC ({fmtDe(convert(edgeLevels.poc, sourceCurrency))})
+          </button>
+        ) : null}
+        {edgeLevels?.putWall ? (
+          <button
+            type="button"
+            onClick={() => {
+              const lvl = convert(edgeLevels.putWall!, sourceCurrency);
+              if (direction === "LONG" && lvl < calc.limitEntry) {
+                setCustomStop(lvl.toFixed(2));
+                setActivePresetLabel(`Stop an Put-Wall (${fmtDe(lvl)})`);
+              } else {
+                setCustomEntry(lvl.toFixed(2));
+                setActivePresetLabel(`Limit an Put-Wall (${fmtDe(lvl)})`);
+              }
+            }}
+            className="rounded-lg border border-blue-500/25 bg-blue-500/10 px-2 py-0.5 text-[10px] font-bold text-blue-800 hover:bg-blue-500/20 dark:text-blue-300"
+          >
+            Put-Wall ({fmtDe(convert(edgeLevels.putWall, sourceCurrency))})
+          </button>
+        ) : null}
+        {activePresetLabel ? (
+          <span className="ml-auto rounded-full bg-indigo-500/12 px-2.5 py-0.5 text-[10px] font-bold text-indigo-700 dark:text-indigo-300">
+            Aktiv: {activePresetLabel}
+          </span>
+        ) : null}
+      </div>
+
+      {/* 1:1 Editable Order Numbers */}
+      <div className="mt-3 grid grid-cols-2 gap-3 lg:grid-cols-5">
+        <label className="block rounded-2xl border border-black/10 bg-white/85 p-3.5 transition focus-within:border-slate-900 dark:border-white/15 dark:bg-black/25 dark:focus-within:border-white/40">
+          <div className="flex items-center justify-between text-[10px] font-extrabold uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400">
+            <span>Limit-Order</span>
+            <span className="text-[9px] font-semibold normal-case text-indigo-600 dark:text-indigo-300">editierbar</span>
+          </div>
+          <div className="mt-1 flex items-baseline gap-1">
+            <input
+              type="number"
+              step="0.01"
+              value={customEntry !== "" ? customEntry : calc.limitEntry.toFixed(2)}
+              onChange={(e) => setCustomEntry(e.target.value)}
+              className="w-full bg-transparent font-mono text-base font-black text-slate-900 outline-none dark:text-white"
+            />
+            <span className="font-mono text-xs font-bold text-slate-500">{currency}</span>
           </div>
           <div className="mt-0.5 text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-            {calc.shares} Stk. · {calc.orderVolume.toFixed(0)} {currency}
+            {calc.shares} Stk. · {fmtDe(calc.orderVolume, 0)} {currency}
           </div>
-        </div>
+        </label>
 
-        <div className="rounded-2xl border border-rose-500/20 bg-rose-500/[0.05] p-3.5 dark:border-rose-500/25">
-          <div className="text-[10px] font-extrabold uppercase tracking-[0.14em] text-rose-600 dark:text-rose-400">
-            Stop-Loss (-{calc.stopPct.toFixed(1)} %)
+        <label className="block rounded-2xl border border-rose-500/25 bg-rose-500/[0.05] p-3.5 transition focus-within:border-rose-500 dark:border-rose-500/30">
+          <div className="flex items-center justify-between text-[10px] font-extrabold uppercase tracking-[0.14em] text-rose-600 dark:text-rose-400">
+            <span>Stop (-{fmtDe(calc.stopPct, 1)} %)</span>
+            <span className="text-[9px] font-semibold normal-case opacity-75">editierbar</span>
           </div>
-          <div className="mt-1 font-mono text-base font-black text-rose-700 dark:text-rose-300">
-            {calc.stopPrice.toFixed(2)} {currency}
+          <div className="mt-1 flex items-baseline gap-1">
+            <input
+              type="number"
+              step="0.01"
+              value={customStop !== "" ? customStop : calc.stopPrice.toFixed(2)}
+              onChange={(e) => setCustomStop(e.target.value)}
+              className="w-full bg-transparent font-mono text-base font-black text-rose-700 outline-none dark:text-rose-300"
+            />
+            <span className="font-mono text-xs font-bold text-rose-600/80 dark:text-rose-400">{currency}</span>
           </div>
           <div className="mt-0.5 text-[11px] font-semibold text-rose-700/80 dark:text-rose-300/80">
-            Max. Verlust: -{calc.maxLossTotal.toFixed(2)} {currency}
+            Max. Verlust: -{fmtDe(calc.maxLossTotal)} {currency}
           </div>
-        </div>
+        </label>
 
-        <div className="rounded-2xl border border-emerald-500/20 bg-emerald-500/[0.05] p-3.5 dark:border-emerald-500/25">
-          <div className="text-[10px] font-extrabold uppercase tracking-[0.14em] text-emerald-600 dark:text-emerald-400">
-            Take-Profit ({rrRatio}:1)
+        <label className="block rounded-2xl border border-emerald-500/25 bg-emerald-500/[0.05] p-3.5 transition focus-within:border-emerald-500 dark:border-emerald-500/30">
+          <div className="flex items-center justify-between text-[10px] font-extrabold uppercase tracking-[0.14em] text-emerald-600 dark:text-emerald-400">
+            <span>Ziel TP2 ({fmtDe(calc.effectiveRR, 1)}:1)</span>
+            <span className="text-[9px] font-semibold normal-case opacity-75">editierbar</span>
           </div>
-          <div className="mt-1 font-mono text-base font-black text-emerald-700 dark:text-emerald-300">
-            {calc.targetPrice.toFixed(2)} {currency}
+          <div className="mt-1 flex items-baseline gap-1">
+            <input
+              type="number"
+              step="0.01"
+              value={customTp2 !== "" ? customTp2 : calc.targetPrice.toFixed(2)}
+              onChange={(e) => setCustomTp2(e.target.value)}
+              className="w-full bg-transparent font-mono text-base font-black text-emerald-700 outline-none dark:text-emerald-300"
+            />
+            <span className="font-mono text-xs font-bold text-emerald-600/80 dark:text-emerald-400">{currency}</span>
           </div>
           <div className="mt-0.5 text-[11px] font-semibold text-emerald-700/80 dark:text-emerald-300/80">
-            Brutto: +{calc.grossProfit.toFixed(2)} {currency}
+            Brutto: +{fmtDe(calc.grossProfit)} {currency}
           </div>
-        </div>
+        </label>
 
         <div className="rounded-2xl border border-black/8 bg-white/80 p-3.5 dark:border-white/10 dark:bg-black/25">
           <div className="text-[10px] font-extrabold uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400">
             PRIME+ Gebühr
           </div>
           <div className="mt-1 font-mono text-base font-black text-slate-900 dark:text-white">
-            {calc.roundtripFee.toFixed(2)} {currency}
+            {fmtDe(calc.roundtripFee)} {currency}
           </div>
           <div className="mt-0.5 text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-            {calc.feePerLeg === 0 ? "0 € ab 250 € (EIX)" : `${calc.feePerLeg.toFixed(2)} € pro Order`}
+            {calc.feePerLeg === 0 ? "0,00 € ab 250 € (EIX)" : `${fmtDe(calc.feePerLeg)} € pro Order`}
           </div>
         </div>
 
@@ -721,12 +1050,42 @@ export default function ScalableOrderTicket({
             Netto nach 26,375 %
           </div>
           <div className="mt-1 font-mono text-base font-black text-emerald-800 dark:text-emerald-300">
-            +{calc.netProfitAfterTax.toFixed(2)} {currency}
+            +{fmtDe(calc.netProfitAfterTax)} {currency}
           </div>
           <div className="mt-0.5 text-[11px] font-semibold text-emerald-800/80 dark:text-emerald-300/80">
-            Steuer: -{calc.taxAmount.toFixed(2)} {currency}
+            Steuer: -{fmtDe(calc.taxAmount)} {currency}
           </div>
         </div>
+      </div>
+
+      {/* 2-Stage Scale-Out Planner */}
+      <div className="mt-3 rounded-2xl border border-black/8 bg-white/70 px-4 py-3 dark:border-white/10 dark:bg-white/[0.03]">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="font-extrabold uppercase tracking-[0.12em] text-[10px] text-slate-600 dark:text-slate-300">
+              2-Stufen Scale-Out Plan:
+            </span>
+            <span className="font-mono text-[11px] font-bold text-emerald-700 dark:text-emerald-300">
+              1) 50 % ({calc.half1Shares} Stk.) @ TP1 {fmtDe(calc.tp1Price)} {currency} (+1,5R) → Stop auf Break-Even
+            </span>
+            {calc.half2Shares > 0 ? (
+              <span className="font-mono text-[11px] font-bold text-indigo-700 dark:text-indigo-300">
+                2) 50 % ({calc.half2Shares} Stk.) Runner @ TP2 {fmtDe(calc.targetPrice)} {currency}
+              </span>
+            ) : null}
+          </div>
+          <span className="font-mono text-[11px] font-extrabold text-slate-700 dark:text-slate-200">
+            Scale-Out Netto: +{fmtDe(calc.scaleOutNet)} {currency}
+          </span>
+        </div>
+        {calc.splitFeeWarn ? (
+          <div className="mt-1.5 flex items-center gap-1.5 text-[11px] font-semibold text-amber-700 dark:text-amber-300">
+            <AlertTriangle size={12} className="shrink-0" />
+            <span>
+              PRIME+ Split-Hinweis: Mindestens eine Teil-Order liegt unter 250 € ({fmtDe(calc.half1Vol, 0)} € / {fmtDe(calc.half2Vol, 0)} €) → 0,99 € EIX-Gebühr pro Teilverkauf (Gesamtgebühr {fmtDe(calc.scaleOutFees)} €).
+            </span>
+          </div>
+        ) : null}
       </div>
 
       {/* 5-Point Anti-Dummheits-Gate Strip */}

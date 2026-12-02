@@ -8,7 +8,8 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { Activity, Play, RefreshCw } from "lucide-react";
+import { Activity, ArrowUpRight, Play, RefreshCw } from "lucide-react";
+import type { TicketPreset } from "./ScalableOrderTicket";
 
 interface BacktestTrade {
   entry_date: string;
@@ -45,6 +46,14 @@ interface BacktestResult {
   net_return_after_tax_eur: number;
   net_return_after_tax_pct: number;
   buy_and_hold_return_pct: number;
+  suggested_stop_pct?: number;
+  suggested_rr?: number;
+  suggested_direction?: "LONG" | "SHORT";
+  rules_summary?: {
+    entry_rule: string;
+    stop_model: string;
+    exit_rule: string;
+  };
   equity_curve: Array<{ date: string; strategy_net_eur: number; buy_hold_eur: number }>;
   recent_trades: BacktestTrade[];
 }
@@ -56,10 +65,20 @@ const STRATEGIES = [
   { id: "short_breakdown", label: "Breakdown (Short)" },
 ] as const;
 
-export default function StrategyBacktester({ ticker }: { ticker: string }) {
+export default function StrategyBacktester({
+  ticker,
+  onApplyToTicket,
+}: {
+  ticker: string;
+  onApplyToTicket?: (preset: TicketPreset) => void;
+}) {
   const [strategy, setStrategy] = useState<string>("combo_long_short");
   const [period, setPeriod] = useState<"1y" | "2y" | "5y">("2y");
   const [rrRatio, setRrRatio] = useState<number>(2.0);
+  const [useAtrStop, setUseAtrStop] = useState<boolean>(true);
+  const [useRegimeFilter, setUseRegimeFilter] = useState<boolean>(true);
+  const [useSmartCushion, setUseSmartCushion] = useState<boolean>(true);
+  const [appliedToast, setAppliedToast] = useState<boolean>(false);
   const [result, setResult] = useState<BacktestResult | null>(null);
   const [loading, setLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
@@ -80,6 +99,9 @@ export default function StrategyBacktester({ ticker }: { ticker: string }) {
           risk_pct: 1.0,
           rr_ratio: rrRatio,
           venue: "eix",
+          use_atr_stop: useAtrStop,
+          use_regime_filter: useRegimeFilter,
+          use_smart_cushion: useSmartCushion,
         }),
       });
       const json = await res.json();
@@ -93,7 +115,7 @@ export default function StrategyBacktester({ ticker }: { ticker: string }) {
     } finally {
       setLoading(false);
     }
-  }, [ticker, strategy, period, rrRatio]);
+  }, [ticker, strategy, period, rrRatio, useAtrStop, useRegimeFilter, useSmartCushion]);
 
   useEffect(() => {
     void runBacktest();
@@ -129,6 +151,26 @@ export default function StrategyBacktester({ ticker }: { ticker: string }) {
               {hasEdge ? "POSITIVE EDGE BESTÄTIGT" : "KEINE KLARE EDGE – SELEKTIV HANDELN"}
             </span>
           ) : null}
+          {result && onApplyToTicket ? (
+            <button
+              type="button"
+              onClick={() => {
+                onApplyToTicket({
+                  direction: result.suggested_direction || (strategy === "short_breakdown" ? "SHORT" : "LONG"),
+                  stopPct: result.suggested_stop_pct || 3.0,
+                  rrRatio: result.suggested_rr || rrRatio,
+                  label: `Backtest (${STRATEGIES.find((s) => s.id === strategy)?.label || strategy})`,
+                  ts: Date.now(),
+                });
+                setAppliedToast(true);
+                window.setTimeout(() => setAppliedToast(false), 2200);
+              }}
+              className="inline-flex h-8 items-center gap-1.5 rounded-xl border border-emerald-500/35 bg-emerald-500/12 px-3 text-xs font-bold text-emerald-800 hover:bg-emerald-500/20 dark:text-emerald-300"
+            >
+              <ArrowUpRight size={13} />
+              {appliedToast ? "Ins Ticket geladen!" : "Ins Order-Ticket laden"}
+            </button>
+          ) : null}
           <button
             type="button"
             disabled={loading}
@@ -160,7 +202,7 @@ export default function StrategyBacktester({ ticker }: { ticker: string }) {
           ))}
         </div>
 
-        <div className="flex items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5">
           {(["1y", "2y", "5y"] as const).map((p) => (
             <button
               key={p}
@@ -191,6 +233,60 @@ export default function StrategyBacktester({ ticker }: { ticker: string }) {
           ))}
         </div>
       </div>
+
+      {/* Institutional Engine Toggles + Transparent Rules Box */}
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          onClick={() => setUseAtrStop((v) => !v)}
+          className={`rounded-lg border px-2.5 py-1 text-[10px] font-bold transition ${
+            useAtrStop
+              ? "border-emerald-500/35 bg-emerald-500/12 text-emerald-800 dark:text-emerald-300"
+              : "border-black/10 text-slate-500 dark:border-white/15 dark:text-slate-400"
+          }`}
+        >
+          {useAtrStop ? "✓" : "○"} 1,5× ATR-Stop
+        </button>
+        <button
+          type="button"
+          onClick={() => setUseRegimeFilter((v) => !v)}
+          className={`rounded-lg border px-2.5 py-1 text-[10px] font-bold transition ${
+            useRegimeFilter
+              ? "border-emerald-500/35 bg-emerald-500/12 text-emerald-800 dark:text-emerald-300"
+              : "border-black/10 text-slate-500 dark:border-white/15 dark:text-slate-400"
+          }`}
+        >
+          {useRegimeFilter ? "✓" : "○"} SMA200-Trendfilter
+        </button>
+        <button
+          type="button"
+          onClick={() => setUseSmartCushion((v) => !v)}
+          className={`rounded-lg border px-2.5 py-1 text-[10px] font-bold transition ${
+            useSmartCushion
+              ? "border-emerald-500/35 bg-emerald-500/12 text-emerald-800 dark:text-emerald-300"
+              : "border-black/10 text-slate-500 dark:border-white/15 dark:text-slate-400"
+          }`}
+        >
+          {useSmartCushion ? "✓" : "○"} Smart-Cushion (-0,25R ab +1R)
+        </button>
+      </div>
+
+      {result?.rules_summary ? (
+        <div className="mt-3 grid gap-2 rounded-xl border border-black/8 bg-white/70 px-3.5 py-2.5 text-[11px] text-slate-600 dark:border-white/10 dark:bg-white/[0.03] dark:text-slate-300 md:grid-cols-3">
+          <div>
+            <span className="font-extrabold uppercase tracking-[0.1em] text-[9px] text-slate-500 dark:text-slate-400">Einstieg: </span>
+            {result.rules_summary.entry_rule}
+          </div>
+          <div>
+            <span className="font-extrabold uppercase tracking-[0.1em] text-[9px] text-slate-500 dark:text-slate-400">Stop-Modell: </span>
+            {result.rules_summary.stop_model}
+          </div>
+          <div>
+            <span className="font-extrabold uppercase tracking-[0.1em] text-[9px] text-slate-500 dark:text-slate-400">Ausstieg: </span>
+            {result.rules_summary.exit_rule}
+          </div>
+        </div>
+      ) : null}
 
       {error ? (
         <div className="mt-4 rounded-xl border border-rose-500/25 bg-rose-500/10 p-3 text-xs font-semibold text-rose-700 dark:text-rose-300">

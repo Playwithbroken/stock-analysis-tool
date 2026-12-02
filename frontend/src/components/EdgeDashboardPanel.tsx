@@ -2005,7 +2005,17 @@ export default function EdgeDashboardPanel({
                           {isLeader ? "INFLOW" : isLaggard ? "OUTFLOW" : "NEUTRAL"}
                         </span>
                       </span>
-                      <span className="text-[#86868b]">RVOL {sec.volume_ratio}x</span>
+                      <span className="inline-flex items-center gap-1">
+                        {Number(sec.volume_ratio) < 0.85 ? (
+                          <span
+                            title="Unterdurchschnittliches Volumen – Ausbruch/Trend weniger belastbar"
+                            className="rounded bg-amber-500/15 px-1 py-0.5 text-[8px] font-bold text-amber-700 dark:text-amber-300"
+                          >
+                            Dünnes Vol.
+                          </span>
+                        ) : null}
+                        <span className="text-[#86868b]">RVOL {sec.volume_ratio}x</span>
+                      </span>
                     </div>
                   </div>
                 );

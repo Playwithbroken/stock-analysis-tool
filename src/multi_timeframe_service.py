@@ -41,6 +41,8 @@ class MultiTimeframeService:
 
         try:
             t = yf.Ticker(symbol)
+            # 1W bars (Macro Weekly Trend)
+            hist_1w = t.history(period="2y", interval="1wk")
             # 1D bars
             hist_1d = t.history(period="6mo", interval="1d")
             # 1H bars
@@ -51,11 +53,12 @@ class MultiTimeframeService:
             if hist_1d.empty or len(hist_1d) < 20:
                 return None
 
+            tf_1w = self._analyze_timeframe("1W", hist_1w) if not hist_1w.empty and len(hist_1w) >= 20 else None
             tf_1d = self._analyze_timeframe("1D", hist_1d)
             tf_1h = self._analyze_timeframe("1H", hist_1h) if not hist_1h.empty and len(hist_1h) >= 20 else None
             tf_15m = self._analyze_timeframe("15M", hist_15m) if not hist_15m.empty and len(hist_15m) >= 20 else None
 
-            timeframes = [tf for tf in [tf_1d, tf_1h, tf_15m] if tf is not None]
+            timeframes = [tf for tf in [tf_1w, tf_1d, tf_1h, tf_15m] if tf is not None]
             if not timeframes:
                 return None
 
@@ -94,8 +97,10 @@ class MultiTimeframeService:
                 "badge": badge,
                 "confluence_bonus": confluence_bonus,
                 "bullish_count": bullish_count,
+                "bearish_count": bearish_count,
                 "total_timeframes": total_tfs,
                 "timeframes": {
+                    "1W": tf_1w,
                     "1D": tf_1d,
                     "1H": tf_1h,
                     "15M": tf_15m,

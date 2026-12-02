@@ -292,11 +292,41 @@ export default function PriceChart({ ticker, onStatsUpdate }: PriceChartProps) {
     fvg_low?: number;
     fvg_high?: number;
   } | null>(null);
+  const [mtfAlignment, setMtfAlignment] = useState<{
+    alignment?: string;
+    badge?: string;
+    bullish_count?: number;
+    bearish_count?: number;
+    total_timeframes?: number;
+    timeframes?: Record<string, { tf: string; bias: string; rsi14?: number } | null>;
+  } | null>(null);
   const [retryCounter, setRetryCounter] = useState(0);
   const [indicators, setIndicators] = useState<IndicatorSeries>(emptyIndicators());
   const [historyState, setHistoryState] = useState<HistoryState>("loading");
   const [historyMeta, setHistoryMeta] = useState<HistoryPayload["meta"] | null>(null);
   const tickerSymbol = ticker.toUpperCase();
+
+  useEffect(() => {
+    if (!tickerSymbol) {
+      setMtfAlignment(null);
+      return;
+    }
+    let active = true;
+    fetchJsonWithRetry<any>(
+      `/api/trading/mtf-alignment?ticker=${encodeURIComponent(tickerSymbol)}`,
+      {},
+      { retries: 0, timeoutMs: 7000 },
+    )
+      .then((res) => {
+        if (active && res) setMtfAlignment(res);
+      })
+      .catch(() => {
+        if (active) setMtfAlignment(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [tickerSymbol]);
 
   useEffect(() => {
     if (!showEdgeLevels || !tickerSymbol) {
@@ -941,6 +971,9 @@ export default function PriceChart({ ticker, onStatsUpdate }: PriceChartProps) {
       }
     }
     if (!Number.isFinite(min) || !Number.isFinite(max)) return ["auto", "auto"];
+    const baseMin = min;
+    const baseMax = max;
+    const baseMid = (baseMin + baseMax) / 2 || 1;
     if (showEdgeLevels && edgeOverlay) {
       const levels = [
         edgeOverlay.poc,
@@ -953,7 +986,13 @@ export default function PriceChart({ ticker, onStatsUpdate }: PriceChartProps) {
         edgeOverlay.fvg_low,
         edgeOverlay.fvg_high,
       ].filter(
-        (v): v is number => typeof v === "number" && v > 0 && Math.abs(v - min) / min < 0.40
+        // Auto-suppress far-away levels (>15% from visible candle band) so candles never get squashed
+        (v): v is number =>
+          typeof v === "number" &&
+          v > 0 &&
+          v >= baseMin * 0.85 &&
+          v <= baseMax * 1.15 &&
+          Math.abs(v - baseMid) / baseMid < 0.25,
       );
       for (const lvl of levels) {
         if (lvl < min) min = lvl;
@@ -1304,6 +1343,55 @@ export default function PriceChart({ ticker, onStatsUpdate }: PriceChartProps) {
           </div>
         </div>
       </div>
+
+      {/* Multi-Timeframe Trend-Ampel (15m · 1H · Tag · Woche) */}
+      {mtfAlignment?.timeframes ? (
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-black/8 bg-white/75 px-3.5 py-2 dark:border-white/10 dark:bg-white/[0.03]">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-[10px] font-extrabold uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400">
+              MTF Trend-Ampel:
+            </span>
+            {(["15M", "1H", "1D", "1W"] as const).map((tfKey) => {
+              const tf = mtfAlignment.timeframes?.[tfKey];
+              if (!tf) return null;
+              const isBull = tf.bias === "BULLISH" || tf.bias === "NEUTRAL_BULLISH";
+              const isStrongBull = tf.bias === "BULLISH";
+              const isBear = tf.bias === "BEARISH";
+              const label = tfKey === "1D" ? "Tag" : tfKey === "1W" ? "Woche" : tfKey;
+              return (
+                <span
+                  key={tfKey}
+                  title={`${label}: ${tf.bias} · RSI(14) ${tf.rsi14 ?? "--"}`}
+                  className={`inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 font-mono text-[10px] font-bold ${
+                    isStrongBull
+                      ? "border-emerald-500/35 bg-emerald-500/12 text-emerald-800 dark:text-emerald-300"
+                      : isBear
+                        ? "border-rose-500/35 bg-rose-500/12 text-rose-800 dark:text-rose-300"
+                        : isBull
+                          ? "border-emerald-500/20 bg-emerald-500/5 text-emerald-700 dark:text-emerald-400"
+                          : "border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-300"
+                  }`}
+                >
+                  <span
+                    className={`h-1.5 w-1.5 rounded-full ${
+                      isStrongBull ? "bg-emerald-500" : isBear ? "bg-rose-500" : "bg-amber-500"
+                    }`}
+                  />
+                  {label}
+                  {typeof tf.rsi14 === "number" ? (
+                    <span className="opacity-70">· {Math.round(tf.rsi14)}</span>
+                  ) : null}
+                </span>
+              );
+            })}
+          </div>
+          {mtfAlignment.badge ? (
+            <span className="text-[11px] font-bold text-slate-700 dark:text-slate-200">
+              {mtfAlignment.badge}
+            </span>
+          ) : null}
+        </div>
+      ) : null}
 
       {/* TradingView Szenario-Projektion & Zeichen-Studio */}
       <div
@@ -1880,7 +1968,12 @@ export default function PriceChart({ ticker, onStatsUpdate }: PriceChartProps) {
                           label={{ value: `Put Wall: ${formatPrice(edgeOverlay.put_wall)}`, fill: "#2563eb", fontSize: 10, position: "insideRight" }}
                         />
                       ) : null}
-                      {edgeOverlay.earnings_avwap ? (
+                      {edgeOverlay.earnings_avwap &&
+                      Array.isArray(yDomain) &&
+                      typeof yDomain[0] === "number" &&
+                      typeof yDomain[1] === "number" &&
+                      edgeOverlay.earnings_avwap >= yDomain[0] &&
+                      edgeOverlay.earnings_avwap <= yDomain[1] ? (
                         <ReferenceLine
                           y={edgeOverlay.earnings_avwap}
                           stroke="#8b5cf6"
@@ -1889,7 +1982,12 @@ export default function PriceChart({ ticker, onStatsUpdate }: PriceChartProps) {
                           label={{ value: `Earnings AVWAP: ${formatPrice(edgeOverlay.earnings_avwap)}`, fill: "#8b5cf6", fontSize: 9, position: "insideRight" }}
                         />
                       ) : null}
-                      {edgeOverlay.ytd_avwap ? (
+                      {edgeOverlay.ytd_avwap &&
+                      Array.isArray(yDomain) &&
+                      typeof yDomain[0] === "number" &&
+                      typeof yDomain[1] === "number" &&
+                      edgeOverlay.ytd_avwap >= yDomain[0] &&
+                      edgeOverlay.ytd_avwap <= yDomain[1] ? (
                         <ReferenceLine
                           y={edgeOverlay.ytd_avwap}
                           stroke="#06b6d4"

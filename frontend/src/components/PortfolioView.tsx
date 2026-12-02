@@ -1,4 +1,4 @@
-import React, { Fragment, Suspense, lazy, useState, useEffect } from "react";
+import React, { Fragment, Suspense, lazy, useState, useEffect, useRef } from "react";
 import PortfolioPerformance from "./PortfolioPerformance";
 import PortfolioHeatmap from "./PortfolioHeatmap";
 import AssetSuggestions from "./AssetSuggestions";
@@ -487,11 +487,13 @@ export default function PortfolioView({
     };
   }, []);
 
+  const paperDashboardFetchedRef = useRef(false);
+
   const refreshPaperDashboard = async () => {
     setPaperDashboardLoading(true);
     setPaperDashboardError("");
     try {
-      const response = await fetch("/api/trading/paper-dashboard");
+      const response = await fetch("/api/trading/paper-dashboard?force_refresh=true");
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       const payload = await response.json();
       setPaperDashboard(payload || null);
@@ -504,6 +506,8 @@ export default function PortfolioView({
   };
 
   useEffect(() => {
+    if (paperDashboardFetchedRef.current) return;
+    paperDashboardFetchedRef.current = true;
     let cancelled = false;
     const loadPaperDashboard = async () => {
       setPaperDashboardLoading(true);

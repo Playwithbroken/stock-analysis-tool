@@ -1071,6 +1071,75 @@ export default function PaperTradingPanel({ data, onAnalyze, onRefresh }: PaperT
               <div className="mt-3 rounded-[1rem] border border-black/8 bg-black/[0.02] dark:border-white/10 dark:bg-white/5 px-3 py-2 text-sm font-semibold leading-6 text-slate-700 dark:text-slate-300">
                 Heute: {demoAccount.day_action || "Auf ein klares Setup mit Trigger warten."}
               </div>
+
+              {/* Dynamisches Regime-Exposure-Limit + Smart-Rotation */}
+              {demoAccount.regime_exposure ? (
+                <div
+                  className={`mt-3 rounded-[1rem] border px-3.5 py-2.5 text-xs ${
+                    demoAccount.regime_exposure.over_cap
+                      ? "border-amber-500/35 bg-amber-500/10 text-amber-950 dark:text-amber-200"
+                      : "border-emerald-500/25 bg-emerald-500/[0.06] text-emerald-950 dark:text-emerald-200"
+                  }`}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2 font-bold">
+                    <span>
+                      Regime-Cap ({demoAccount.regime_exposure.regime_label}): max. {demoAccount.regime_exposure.cap_pct} % · Aktuell {demoAccount.regime_exposure.current_exposure_pct} %
+                    </span>
+                    {demoAccount.regime_exposure.over_cap ? (
+                      <span className="rounded-full bg-amber-500/20 px-2 py-0.5 text-[10px] font-extrabold uppercase">
+                        +{demoAccount.regime_exposure.excess_pct} % über Limit
+                      </span>
+                    ) : null}
+                  </div>
+                  <div className="mt-1 opacity-90">{demoAccount.regime_exposure.recommendation}</div>
+                  {Array.isArray(data?.smart_rotation_candidates) && data.smart_rotation_candidates.length > 0 ? (
+                    <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                      <span className="text-[10px] font-extrabold uppercase tracking-[0.12em] opacity-80">
+                        Smart-Rotation-Kandidaten:
+                      </span>
+                      {data.smart_rotation_candidates.map((cand: any) => (
+                        <span
+                          key={`rot-${cand.ticker}`}
+                          title={cand.reason}
+                          className="rounded-lg border border-black/10 bg-white/80 px-2 py-0.5 font-mono text-[10px] font-bold text-slate-800 dark:border-white/15 dark:bg-black/30 dark:text-slate-200"
+                        >
+                          {cand.ticker} ({cand.unrealized_pnl_pct >= 0 ? `+${cand.unrealized_pnl_pct}%` : `${cand.unrealized_pnl_pct}%`})
+                        </span>
+                      ))}
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
+
+              {/* Setup-Attribution (Netto nach 26,375 % Steuer) */}
+              {Array.isArray(setupPerformance) && setupPerformance.length > 0 ? (
+                <div className="mt-3 rounded-[1rem] border border-black/8 bg-black/[0.02] px-3.5 py-2.5 text-xs dark:border-white/10 dark:bg-white/[0.03]">
+                  <div className="text-[10px] font-extrabold uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400">
+                    Setup-Attribution (Netto-Wirkung nach 26,375 % Steuer)
+                  </div>
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    {setupPerformance.slice(0, 6).map((row: any) => {
+                      const rawPnl = Number(row.net_pnl_value ?? row.realized_pnl_value ?? 0);
+                      const netAfterTax = rawPnl > 0 ? rawPnl * (1 - 0.26375) : rawPnl;
+                      const isPos = netAfterTax >= 0;
+                      return (
+                        <div
+                          key={`attr-${row.setup || row.label}`}
+                          className={`rounded-xl border px-2.5 py-1.5 font-mono text-[11px] ${
+                            isPos
+                              ? "border-emerald-500/25 bg-emerald-500/[0.07] text-emerald-800 dark:text-emerald-300"
+                              : "border-rose-500/25 bg-rose-500/[0.07] text-rose-800 dark:text-rose-300"
+                          }`}
+                        >
+                          <span className="font-sans font-bold">{row.setup || row.label}</span>{" "}
+                          <span>({row.trades ?? row.count ?? 0}T)</span>:{" "}
+                          <strong>{isPos ? "+" : ""}{money(netAfterTax, currency)}</strong>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              ) : null}
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <div className="flex flex-wrap items-center gap-1.5 rounded-full border border-black/8 bg-black/[0.03] dark:border-white/10 dark:bg-white/5 p-1">

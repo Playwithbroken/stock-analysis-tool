@@ -567,6 +567,24 @@ function AppContent() {
   const [isHealthOpen, setIsHealthOpen] = useState(false);
   const [isAlarmCenterOpen, setIsAlarmCenterOpen] = useState(false);
   const [isHeaderMenuOpen, setIsHeaderMenuOpen] = useState(false);
+  const [showMarketStrips, setShowMarketStrips] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem("brokerfreund:showMarketStrips") !== "0";
+    } catch {
+      return true;
+    }
+  });
+  const toggleMarketStrips = () => {
+    setShowMarketStrips((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem("brokerfreund:showMarketStrips", next ? "1" : "0");
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  };
   const [isQuickSearchOpen, setIsQuickSearchOpen] = useState(false);
   const [quickSearchQuery, setQuickSearchQuery] = useState("");
   const [showInstallHelp, setShowInstallHelp] = useState(false);
@@ -2068,9 +2086,20 @@ function AppContent() {
                 </button>
               </div>
             </div>
-            <div className="desktop-market-strip mt-1.5">
-              <div className="desktop-favorite-tape min-w-0">{favoriteTape}</div>
-              {moversTape ? <div className="desktop-movers-tape min-w-0">{moversTape}</div> : null}
+            {showMarketStrips ? (
+              <div className="desktop-market-strip mt-1.5">
+                <div className="desktop-favorite-tape min-w-0">{favoriteTape}</div>
+                {moversTape ? <div className="desktop-movers-tape min-w-0">{moversTape}</div> : null}
+              </div>
+            ) : null}
+            <div className="mt-1 flex justify-end">
+              <button
+                type="button"
+                onClick={toggleMarketStrips}
+                className="text-[10px] font-semibold tracking-wide text-slate-400 transition hover:text-slate-700 dark:text-slate-500 dark:hover:text-slate-200"
+              >
+                {showMarketStrips ? "▲ Ticker-Bänder ausblenden" : "▼ Ticker-Bänder einblenden"}
+              </button>
             </div>
           </div>
         </div>

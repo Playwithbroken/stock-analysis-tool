@@ -36,7 +36,11 @@ interface ScalableOrderTicketProps {
   rsi?: number | null;
   volatilityAnnual?: number | null;
   externalPreset?: TicketPreset | null;
-  portfolios?: Array<{ id: string; name: string }>;
+  portfolios?: Array<{
+    id: string;
+    name: string;
+    holdings?: Array<{ ticker: string; shares: number; buyPrice?: number }>;
+  }>;
   onAddToPortfolio?: (
     portfolioId: string,
     holding: { ticker: string; shares: number; buyPrice?: number; purchaseDate?: string },
@@ -204,6 +208,81 @@ export default function ScalableOrderTicket({
   const [apiOrderBusy, setApiOrderBusy] = useState(false);
   const [apiOrderFeedback, setApiOrderFeedback] = useState<string | null>(null);
   const [dailyGuard, setDailyGuard] = useState<DailyGuardState>(() => loadDailyGuard());
+  const [highCorrPeers, setHighCorrPeers] = useState<Array<{ ticker: string; corr: number }>>([]);
+
+  // Instant portfolio cluster / duplicate-position check + background live correlation check
+  const portfolioClusterInfo = useMemo(() => {
+    const sym = String(ticker || "").toUpperCase();
+    const primary =
+      portfolios.find((p) => p.id === "scalable-capital-read-only") || portfolios[0];
+    const holdings = primary?.holdings || [];
+    const existing = holdings.find((h) => String(h.ticker || "").toUpperCase() === sym);
+    const otherTickers = Array.from(
+      new Set(
+        holdings
+          .map((h) => String(h.ticker || "").toUpperCase())
+          .filter((t) => t && t !== sym),
+      ),
+    );
+    const CLUSTERS: Array<{ name: string; members: string[] }> = [
+      { name: "Halbleiter / KI-Chips", members: ["NVDA", "AMD", "AVGO", "TSM", "ASML", "MU", "INTC", "SMH", "QCOM", "ARM"] },
+      { name: "US Mega-Cap Tech", members: ["AAPL", "MSFT", "GOOGL", "GOOG", "AMZN", "META", "NFLX", "QQQ"] },
+      { name: "Krypto & Krypto-Proxies", members: ["BTC-USD", "ETH-USD", "SOL-USD", "COIN", "MSTR", "MARA", "RIOT"] },
+      { name: "Energie & Öl", members: ["XOM", "CVX", "OXY", "XLE", "USO", "SHEL", "BP"] },
+      { name: "Rüstung & Luftfahrt", members: ["RHM.DE", "LMT", "RTX", "NOC", "GD", "AIR.DE", "HAG.DE"] },
+    ];
+    const matchedCluster = CLUSTERS.find((c) => c.members.includes(sym));
+    const sameClusterHeld = matchedCluster
+      ? otherTickers.filter((t) => matchedCluster.members.includes(t))
+      : [];
+    return {
+      existingShares: existing ? Number(existing.shares || 0) : 0,
+      clusterName: matchedCluster?.name || null,
+      sameClusterHeld,
+      otherTickers,
+    };
+  }, [ticker, portfolios]);
+
+  useEffect(() => {
+    setHighCorrPeers([]);
+    const sym = String(ticker || "").toUpperCase();
+    const peers = portfolioClusterInfo.otherTickers.slice(0, 8);
+    if (!sym || peers.length === 0) return;
+    let active = true;
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 5000);
+    fetch("/api/correlation/analyze", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      signal: controller.signal,
+      body: JSON.stringify({
+        holdings: [sym, ...peers].map((t) => ({ ticker: t, shares: 1 })),
+        timeframe: "3mo",
+      }),
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((json) => {
+        if (!active || !json?.correlation_matrix) return;
+        const row = json.correlation_matrix[sym];
+        if (!row || typeof row !== "object") return;
+        const found: Array<{ ticker: string; corr: number }> = [];
+        for (const [peer, val] of Object.entries(row)) {
+          const num = Number(val);
+          if (peer !== sym && Number.isFinite(num) && num >= 0.72) {
+            found.push({ ticker: peer, corr: num });
+          }
+        }
+        found.sort((a, b) => b.corr - a.corr);
+        setHighCorrPeers(found.slice(0, 3));
+      })
+      .catch(() => {})
+      .finally(() => window.clearTimeout(timer));
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [ticker, portfolioClusterInfo.otherTickers.join(",")]);
 
   // Reset custom overrides on ticker change
   useEffect(() => {
@@ -861,6 +940,36 @@ export default function ScalableOrderTicket({
           </div>
         </div>
       </div>
+
+      {/* Depot-Klumpen- & Korrelations-Warnung */}
+      {portfolioClusterInfo.existingShares > 0 ||
+      portfolioClusterInfo.sameClusterHeld.length > 0 ||
+      highCorrPeers.length > 0 ? (
+        <div className="mt-3 flex flex-wrap items-center gap-2 rounded-2xl border border-amber-500/35 bg-amber-500/10 px-4 py-2.5 text-xs text-amber-900 dark:text-amber-200">
+          <AlertTriangle size={14} className="shrink-0 text-amber-600 dark:text-amber-400" />
+          <span className="font-bold">Depot-Klumpen-Check:</span>
+          {portfolioClusterInfo.existingShares > 0 ? (
+            <span>
+              Du hältst bereits <strong>{portfolioClusterInfo.existingShares} Stk. {ticker}</strong>.
+            </span>
+          ) : null}
+          {portfolioClusterInfo.sameClusterHeld.length > 0 ? (
+            <span>
+              Gleicher Sektor ({portfolioClusterInfo.clusterName}):{" "}
+              <strong>{portfolioClusterInfo.sameClusterHeld.join(", ")}</strong> bereits im Depot.
+            </span>
+          ) : null}
+          {highCorrPeers.length > 0 ? (
+            <span>
+              Hohe Live-Korrelation:{" "}
+              <strong>
+                {highCorrPeers.map((p) => `${p.ticker} (${fmtDe(p.corr, 2)})`).join(", ")}
+              </strong>{" "}
+              → Risiko ggf. halbieren!
+            </span>
+          ) : null}
+        </div>
+      ) : null}
 
       {/* Earnings-Gap-Risk Warning Banner */}
       {daysToEarnings != null && daysToEarnings >= 0 && daysToEarnings <= 10 ? (

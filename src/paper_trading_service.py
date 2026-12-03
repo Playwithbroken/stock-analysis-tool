@@ -363,6 +363,13 @@ class PaperTradingService:
             open_trades,
             evidence_campaign,
         )
+        current_entry_regime = self._build_entry_market_regime(news_context or {})
+        regime_cap_info, smart_rotation_candidates = self._compute_regime_exposure_and_rotation(
+            demo_account,
+            open_trades,
+            current_entry_regime,
+        )
+        demo_account["regime_exposure"] = regime_cap_info
         return {
             "generated_at": datetime.utcnow().isoformat(),
             "playbooks": sized_playbooks,
@@ -381,7 +388,8 @@ class PaperTradingService:
             "learning_context_performance": self._build_learning_context_performance(closed_trades),
             "market_regime_performance": self._build_market_regime_performance(closed_trades),
             "strategy_dimension_performance": self._build_strategy_dimension_performance(closed_trades),
-            "current_entry_market_regime": self._build_entry_market_regime(news_context or {}),
+            "current_entry_market_regime": current_entry_regime,
+            "smart_rotation_candidates": smart_rotation_candidates,
             "journal": self._build_journal(trades),
             "outcomes": self._build_outcome_dashboard(),
             "outcome_learning": outcome_learning,
@@ -5239,6 +5247,63 @@ class PaperTradingService:
             ),
             "mode": "paper_learning_only",
         }
+
+    @staticmethod
+    def _compute_regime_exposure_and_rotation(
+        demo_account: Dict[str, Any],
+        open_trades: List[Dict[str, Any]],
+        market_regime: Dict[str, Any],
+    ) -> tuple[Dict[str, Any], List[Dict[str, Any]]]:
+        appetite = market_regime.get("risk_appetite") if isinstance(market_regime, dict) else {}
+        label = str((appetite or {}).get("label") or (market_regime or {}).get("stance") or "mixed").lower()
+        if any(k in label for k in ("risk_off", "risk-off", "defensiv", "bear", "caution", "fear")):
+            cap_pct = 45.0
+            regime_label = "Risk-Off (Defensiv)"
+        elif any(k in label for k in ("risk_on", "risk-on", "bull", "offensive", "greed")):
+            cap_pct = 95.0
+            regime_label = "Risk-On (Offensiv)"
+        else:
+            cap_pct = 75.0
+            regime_label = "Gemischt (Selektiv)"
+
+        deployment = demo_account.get("capital_deployment") or {}
+        current_pct = float(deployment.get("current_gross_exposure_pct") or 0.0)
+        over_cap = current_pct > cap_pct + 0.5
+        excess_pct = round(max(0.0, current_pct - cap_pct), 1)
+
+        rotation_candidates: List[Dict[str, Any]] = []
+        if open_trades and (over_cap or current_pct >= cap_pct - 2.0):
+            scored: List[tuple[float, Dict[str, Any]]] = []
+            for tr in open_trades:
+                upnl_pct = float(tr.get("unrealized_pnl_pct") or 0.0)
+                pos_val = float(tr.get("position_value") or tr.get("notional_value") or 0.0)
+                scored.append((upnl_pct, {
+                    "ticker": str(tr.get("ticker") or "").upper(),
+                    "direction": str(tr.get("direction") or "LONG").upper(),
+                    "unrealized_pnl_pct": round(upnl_pct, 2),
+                    "position_value": round(pos_val, 2),
+                    "reason": (
+                        f"Schwache Alt-Position ({upnl_pct:+.1f} %) – Abbau schafft Platz für A+-Setup & senkt Exposure Richtung {cap_pct:.0f} %."
+                        if upnl_pct < 0
+                        else f"Gewinn mitnehmen ({upnl_pct:+.1f} %) – Kapital für besseres CRV rotieren."
+                    ),
+                }))
+            scored.sort(key=lambda pair: pair[0])
+            rotation_candidates = [item for _, item in scored[:3]]
+
+        regime_info = {
+            "regime_label": regime_label,
+            "cap_pct": cap_pct,
+            "current_exposure_pct": round(current_pct, 1),
+            "over_cap": over_cap,
+            "excess_pct": excess_pct,
+            "recommendation": (
+                f"Exposure ({current_pct:.1f} %) liegt {excess_pct:.1f} %-Punkte über dem {regime_label}-Limit ({cap_pct:.0f} %). Schwache Positionen rotieren!"
+                if over_cap
+                else f"Exposure ({current_pct:.1f} %) innerhalb des {regime_label}-Limits ({cap_pct:.0f} %)."
+            ),
+        }
+        return regime_info, rotation_candidates
 
     def _build_paper_risk_circuit(
         self,

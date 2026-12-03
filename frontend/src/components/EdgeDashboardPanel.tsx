@@ -1011,6 +1011,137 @@ export default function EdgeDashboardPanel({
         </div>
       </div>
 
+      {/* 30-SEKUNDEN-HANDELSAMPEL ("HEUTE HANDELN?") */}
+      {(() => {
+        const regimeLabel = String(
+          signalScore?.market_regime?.regime ||
+            globalBrief?.market_regime?.label ||
+            "Gemischt",
+        );
+        const vixVal = Number(
+          signalScore?.market_regime?.vix ??
+            globalBrief?.market_regime?.vix ??
+            0,
+        );
+        const isRiskOff = /risk[-_ ]?off|defensiv|bear|angst|fear/i.test(regimeLabel) || vixVal >= 25;
+        const isRiskOn = /risk[-_ ]?on|bull|offensiv|greed/i.test(regimeLabel) && (vixVal === 0 || vixVal < 20);
+
+        // Berlin session check
+        const berlinParts = new Intl.DateTimeFormat("de-DE", {
+          timeZone: "Europe/Berlin",
+          weekday: "short",
+          hour: "2-digit",
+          minute: "2-digit",
+          hour12: false,
+        }).formatToParts(new Date());
+        const wk = berlinParts.find((p) => p.type === "weekday")?.value || "";
+        const hr = Number(berlinParts.find((p) => p.type === "hour")?.value || 12);
+        const mn = Number(berlinParts.find((p) => p.type === "minute")?.value || 0);
+        const mins = hr * 60 + mn;
+        const isWknd = /sa|so|sat|sun/i.test(wk);
+        const isGolden = !isWknd && mins >= 15 * 60 + 30 && mins <= 17 * 60 + 30;
+        const isMainHours = !isWknd && mins >= 9 * 60 && mins <= 22 * 60;
+
+        // Daily loss guard from localStorage
+        let dailyLosses = 0;
+        let dailyMax = 2;
+        try {
+          const raw = localStorage.getItem("brokerfreund:dailyLossGuard_v1");
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            if (parsed?.date === new Date().toISOString().slice(0, 10)) {
+              dailyLosses = Number(parsed.losses || 0);
+              dailyMax = Number(parsed.maxLosses || 2);
+            }
+          }
+        } catch {
+          // ignore
+        }
+        const dailyLocked = dailyLosses >= dailyMax;
+
+        // Imminent earnings count (<= 5d)
+        const imminentEarnings = Array.isArray(globalBrief?.upcoming_earnings)
+          ? globalBrief.upcoming_earnings.filter(
+              (e: any) => typeof e?.days_until === "number" && e.days_until >= 0 && e.days_until <= 5,
+            ).length
+          : 0;
+
+        const verdict = dailyLocked
+          ? {
+              tone: "red",
+              title: "ROT · TAGESPAUSE",
+              sub: "Verlustlimit erreicht – heute keine neuen Trades erzwingen.",
+            }
+          : isRiskOff || isWknd
+            ? {
+                tone: "red",
+                title: isWknd ? "ROT · BÖRSEN ZU" : "ROT · DEFENSIV / RISK-OFF",
+                sub: isWknd
+                  ? "Wochenende – Setups vorbereiten, Limit-Orders erst zur Hauptzeit."
+                  : "Erhöhte Volatilität – max. 0,5 % Risiko oder Cash halten.",
+              }
+            : isRiskOn && isMainHours
+              ? {
+                  tone: "green",
+                  title: "GRÜN · VOLLE GRÖSSE (1,0 % RISIKO)",
+                  sub: isGolden
+                    ? "Goldenes Handelsfenster (15:30–17:30) + Risk-On – optimale Bedingungen auf EIX."
+                    : "Positives Umfeld – A-Setups mit striktem Limit handeln.",
+                }
+              : {
+                  tone: "amber",
+                  title: "GELB · HALBE GRÖSSE (0,5 % RISIKO)",
+                  sub: "Gemischtes Regime oder Randzeit – selektiv bleiben & enges Limit nutzen.",
+                };
+
+        return (
+          <div
+            className={`mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border px-4 py-3 text-xs ${
+              verdict.tone === "green"
+                ? "border-emerald-500/30 bg-emerald-500/[0.08] text-emerald-950 dark:text-emerald-200"
+                : verdict.tone === "red"
+                  ? "border-rose-500/35 bg-rose-500/[0.09] text-rose-950 dark:text-rose-200"
+                  : "border-amber-500/30 bg-amber-500/[0.08] text-amber-950 dark:text-amber-200"
+            }`}
+          >
+            <div className="flex items-center gap-2.5">
+              <span
+                className={`h-2.5 w-2.5 shrink-0 rounded-full ${
+                  verdict.tone === "green"
+                    ? "bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.7)]"
+                    : verdict.tone === "red"
+                      ? "bg-rose-500 shadow-[0_0_8px_rgba(244,63,94,0.7)]"
+                      : "bg-amber-500 shadow-[0_0_8px_rgba(245,158,11,0.7)]"
+                }`}
+              />
+              <div>
+                <div className="text-[11px] font-extrabold uppercase tracking-[0.14em]">
+                  Heute handeln? → {verdict.title}
+                </div>
+                <div className="text-[11px] opacity-85">{verdict.sub}</div>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5 font-mono text-[10px] font-bold">
+              <span className="rounded-lg border border-black/10 bg-white/75 px-2 py-1 dark:border-white/15 dark:bg-black/25">
+                Regime: {regimeLabel}{vixVal > 0 ? ` (VIX ${vixVal.toFixed(1)})` : ""}
+              </span>
+              <span className="rounded-lg border border-black/10 bg-white/75 px-2 py-1 dark:border-white/15 dark:bg-black/25">
+                {isWknd ? "Wochenende" : isGolden ? "15:30–17:30 Gold-Fenster" : isMainHours ? "Haupthandel" : "Randzeit"}
+              </span>
+              <span className="rounded-lg border border-black/10 bg-white/75 px-2 py-1 dark:border-white/15 dark:bg-black/25">
+                Tages-Wächter: {dailyLosses}/{dailyMax} Verluste
+              </span>
+              {imminentEarnings > 0 ? (
+                <span className="rounded-lg border border-amber-500/35 bg-amber-500/15 px-2 py-1 text-amber-800 dark:text-amber-200">
+                  {imminentEarnings} Earnings ≤ 5T
+                </span>
+              ) : null}
+            </div>
+          </div>
+        );
+      })()}
+
       {/* 30-SECOND STRATEGY GUIDE & 8 PRO STRATEGIES SELF-LEARNING BRAIN DRAWER */}
       {showStrategyBrainDrawer ? (
         <div className="mt-5 rounded-[1.5rem] border border-black/8 bg-[#f5f5f7] p-5 shadow-xs dark:border-white/10 dark:bg-white/5">

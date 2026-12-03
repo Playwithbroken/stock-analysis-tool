@@ -107,6 +107,26 @@ class TestTradingUpgradesV2(unittest.TestCase):
         self.assertIn("Smart-Cushion", res["rules_summary"]["exit_rule"])
         self.assertIn("SMA200", res["rules_summary"]["entry_rule"])
 
+    def test_paper_regime_exposure_cap_and_smart_rotation(self):
+        from src.paper_trading_service import PaperTradingService
+        demo_account = {
+            "capital_deployment": {"current_gross_exposure_pct": 92.0},
+        }
+        open_trades = [
+            {"ticker": "NVDA", "direction": "LONG", "unrealized_pnl_pct": -4.2, "position_value": 50000},
+            {"ticker": "MSFT", "direction": "LONG", "unrealized_pnl_pct": 6.5, "position_value": 60000},
+            {"ticker": "AMD", "direction": "LONG", "unrealized_pnl_pct": -1.8, "position_value": 40000},
+        ]
+        info, rot = PaperTradingService._compute_regime_exposure_and_rotation(
+            demo_account,
+            open_trades,
+            {"risk_appetite": {"label": "Risk-Off"}},
+        )
+        self.assertEqual(info["cap_pct"], 45.0)
+        self.assertTrue(info["over_cap"])
+        self.assertEqual(rot[0]["ticker"], "NVDA")
+        self.assertEqual(rot[1]["ticker"], "AMD")
+
 
 if __name__ == "__main__":
     unittest.main()

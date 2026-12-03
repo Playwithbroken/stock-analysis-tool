@@ -22,7 +22,7 @@ import {
   stripDisplayEmojis,
 } from "./lib/displayText";
 import { getBriefLoadState, guardBriefForDecisions, isBriefDecisionCurrent } from "./lib/briefSafety";
-import { Activity, ArrowDownRight, ArrowUpRight, Bell, Bot, Download, LockKeyhole, Moon, Search, Smartphone, Sun, X, Zap } from "lucide-react";
+import { Activity, ArrowDownRight, ArrowUpRight, Bell, Bot, Download, LockKeyhole, Moon, MoreHorizontal, Search, Smartphone, Sun, X, Zap } from "lucide-react";
 import useInstallPrompt from "./hooks/useInstallPrompt";
 import useAccessibleDialog from "./hooks/useAccessibleDialog";
 
@@ -566,6 +566,7 @@ function AppContent() {
   const [isChatOpen, setIsChatOpen] = useState(false);
   const [isHealthOpen, setIsHealthOpen] = useState(false);
   const [isAlarmCenterOpen, setIsAlarmCenterOpen] = useState(false);
+  const [isHeaderMenuOpen, setIsHeaderMenuOpen] = useState(false);
   const [isQuickSearchOpen, setIsQuickSearchOpen] = useState(false);
   const [quickSearchQuery, setQuickSearchQuery] = useState("");
   const [showInstallHelp, setShowInstallHelp] = useState(false);
@@ -1691,40 +1692,75 @@ function AppContent() {
       <a href="#main-content" className="skip-link">Zum Hauptinhalt springen</a>
       <header className="sticky top-0 z-50 header-gradient pointer-events-none bg-transparent">
         <div className="mobile-topbar-shell px-3 pb-2 pt-[calc(0.55rem+env(safe-area-inset-top))] xl:hidden">
-          <div className="mobile-topbar pointer-events-auto flex h-[54px] items-center justify-between gap-2 rounded-[1.15rem] px-2.5">
-            <div className="flex min-w-0 items-center gap-2.5">
-              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[0.85rem] bg-[#101114] text-white">
+          <div className="mobile-topbar pointer-events-auto relative flex h-[54px] items-center justify-between gap-2 rounded-[1.15rem] px-2.5 sm:px-3.5">
+            <div className="flex min-w-0 items-center gap-2">
+              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[0.85rem] bg-[#101114] text-white dark:bg-white dark:text-[#101114]">
                 <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16l5-5 4 4 7-8" />
                 </svg>
               </div>
               <div className="min-w-0">
-                <div className="truncate text-[9px] font-extrabold uppercase tracking-[0.2em] text-slate-500">
+                <div className="truncate text-[9px] font-extrabold uppercase tracking-[0.18em] text-slate-500 dark:text-slate-400">
                   Broker Freund
                 </div>
-                <div className="truncate text-[14px] font-semibold leading-tight text-slate-950 dark:text-white">
+                <div className="truncate text-[13px] font-semibold leading-tight text-slate-950 dark:text-white md:hidden">
                   {activeNavItem.label}
                 </div>
               </div>
             </div>
 
-            <div className="flex shrink-0 items-center gap-1">
+            {/* Tablet (md..xl): Clean centered navigation tabs */}
+            <nav
+              aria-label="Hauptnavigation"
+              className="hidden shrink-0 items-center gap-1 rounded-full bg-[#f5f5f7] p-1 ring-1 ring-black/6 dark:bg-white/10 dark:ring-white/10 md:flex"
+            >
+              {NAV_ITEMS.map((item) => (
+                <button
+                  key={item.id}
+                  onClick={() => {
+                    selectTab(item.id);
+                    setIsHeaderMenuOpen(false);
+                  }}
+                  aria-current={activeTab === item.id ? "page" : undefined}
+                  className={`whitespace-nowrap rounded-full px-3 py-1.5 text-xs font-semibold tracking-tight transition-all ${
+                    activeTab === item.id
+                      ? "bg-[#1d1d1f] text-white shadow-2xs dark:bg-white dark:text-[#1d1d1f]"
+                      : "text-[#6e6e73] hover:text-[#1d1d1f] dark:text-slate-300 dark:hover:text-white"
+                  }`}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </nav>
+
+            <div className="flex shrink-0 items-center gap-1.5">
               <span
-                className={`flex h-2.5 w-2.5 rounded-full ${
-                  headerRealtimeConnected ? "bg-emerald-500 shadow-[0_0_0_4px_rgba(16,185,129,0.12)]" : "bg-amber-500"
+                className={`flex h-2 w-2 rounded-full ${
+                  headerRealtimeConnected ? "bg-emerald-500 shadow-[0_0_0_3px_rgba(16,185,129,0.14)]" : "bg-amber-500"
                 }`}
                 role="status"
                 aria-label={`Marktdaten: ${headerStatusLabel}`}
                 title={`Marktdaten: ${headerStatusLabel}`}
               />
               <button
+                type="button"
+                onClick={() => setIsQuickSearchOpen(true)}
+                aria-label="Schnellsuche öffnen"
+                title="Schnellsuche (Strg+K)"
+                className="mobile-topbar-icon"
+              >
+                <Search size={14} />
+              </button>
+              <button
+                type="button"
                 onClick={() => setCurrency(currency === "USD" ? "EUR" : "USD")}
                 aria-label={`Währung auf ${currency === "USD" ? "EUR" : "USD"} wechseln`}
-                className="mobile-topbar-button px-2.5 py-1.5 text-[10px]"
+                className="mobile-topbar-button px-2 py-1.5 text-[10px]"
               >
                 {currency}
               </button>
               <button
+                type="button"
                 onClick={toggleTheme}
                 aria-label="Darstellung wechseln (Hell / Dunkel / Terminal HUD)"
                 title={
@@ -1745,104 +1781,158 @@ function AppContent() {
                 )}
               </button>
               <button
-                onClick={handleInstallApp}
-                aria-label="App installieren"
+                type="button"
+                onClick={() => setIsHeaderMenuOpen((v) => !v)}
+                aria-label="Weitere Optionen"
+                aria-expanded={isHeaderMenuOpen}
+                title="Menü (Alarme, KI Desk, Status, Sperren)"
                 className={`mobile-topbar-icon ${
-                  installPrompt.installed ? "text-emerald-700" : "text-slate-700"
+                  isHeaderMenuOpen ? "bg-[#101114] text-white dark:bg-white dark:text-[#101114]" : ""
                 }`}
-                title={installPrompt.installed ? "App ist installiert" : "App installieren"}
               >
-                {installPrompt.installed ? <Smartphone size={14} /> : <Download size={14} />}
-              </button>
-              <button
-                onClick={() => setIsHealthOpen(true)}
-                aria-label="Statuszentrum öffnen"
-                className="mobile-topbar-icon"
-                title="Statuszentrum"
-              >
-                <Activity size={14} />
-              </button>
-              <button
-                onClick={handleLogout}
-                aria-label="Arbeitsbereich sperren"
-                className="flex h-8 w-8 items-center justify-center rounded-full bg-[#101114] text-white"
-                title="Arbeitsbereich sperren"
-              >
-                <LockKeyhole size={14} />
+                <MoreHorizontal size={15} />
               </button>
             </div>
+
+            {/* Compact Popover Menu for secondary mobile/tablet actions */}
+            {isHeaderMenuOpen ? (
+              <div className="absolute right-2 top-[60px] z-50 w-56 rounded-2xl border border-black/10 bg-white/95 p-1.5 shadow-xl backdrop-blur-xl dark:border-white/15 dark:bg-[#14171c]/95">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsHeaderMenuOpen(false);
+                    setIsAlarmCenterOpen(true);
+                  }}
+                  className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-semibold text-slate-800 hover:bg-black/5 dark:text-slate-100 dark:hover:bg-white/10"
+                >
+                  <Bell size={14} className="text-amber-500" />
+                  <span>Alarm-Center</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsHeaderMenuOpen(false);
+                    setIsChatOpen((prev) => !prev);
+                  }}
+                  className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-semibold text-slate-800 hover:bg-black/5 dark:text-slate-100 dark:hover:bg-white/10"
+                >
+                  <Bot size={14} className="text-emerald-500" />
+                  <span>Broker Freund KI Desk</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsHeaderMenuOpen(false);
+                    handleInstallApp();
+                  }}
+                  className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-semibold text-slate-800 hover:bg-black/5 dark:text-slate-100 dark:hover:bg-white/10"
+                >
+                  {installPrompt.installed ? <Smartphone size={14} className="text-emerald-500" /> : <Download size={14} />}
+                  <span>{installPrompt.installed ? "App installiert" : "Als App installieren"}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsHeaderMenuOpen(false);
+                    setIsHealthOpen(true);
+                  }}
+                  className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-semibold text-slate-800 hover:bg-black/5 dark:text-slate-100 dark:hover:bg-white/10"
+                >
+                  <Activity size={14} className="text-sky-500" />
+                  <span>System-Status</span>
+                </button>
+                <div className="my-1 border-t border-black/8 dark:border-white/10" />
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsHeaderMenuOpen(false);
+                    handleLogout();
+                  }}
+                  className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-semibold text-rose-600 hover:bg-rose-500/10 dark:text-rose-400"
+                >
+                  <LockKeyhole size={14} />
+                  <span>Arbeitsbereich sperren</span>
+                </button>
+              </div>
+            ) : null}
           </div>
         </div>
 
         <div className="layout-shell hidden px-3 pb-2 pt-2.5 xl:block sm:px-6 xl:px-8 2xl:px-10">
           <div className="app-shell app-shell-header app-shell-header-compact pointer-events-auto rounded-[1.4rem] px-3 py-2.5 sm:rounded-[1.7rem] sm:px-4">
-            <div className="grid items-center gap-2 lg:grid-cols-[minmax(9.5rem,auto)_auto_minmax(0,1fr)]">
-              <div className="flex min-w-0 items-center gap-2.5">
-                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[0.8rem] bg-[#101114] text-white">
+            <div className="flex items-center justify-between gap-3">
+              {/* Brand */}
+              <div className="flex min-w-0 shrink-0 items-center gap-2.5">
+                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[0.8rem] bg-[#101114] text-white dark:bg-white dark:text-[#101114]">
                   <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16l5-5 4 4 7-8" />
                   </svg>
                 </div>
                 <div className="min-w-0">
-                  <div className="truncate text-[10px] font-extrabold uppercase tracking-[0.2em] text-slate-500 dark:text-slate-400">
+                  <div className="truncate text-[10px] font-extrabold uppercase tracking-[0.2em] text-slate-600 dark:text-slate-300">
                     Broker Freund
                   </div>
-                  <div className="truncate text-sm font-semibold text-slate-900 dark:text-white">
+                  <div className="hidden truncate text-xs font-semibold text-slate-900 dark:text-white 2xl:block">
                     Marktintelligenz-Terminal
                   </div>
                 </div>
               </div>
 
-              <div className="hidden justify-self-center items-center gap-1 rounded-full bg-[#f5f5f7] p-1 ring-1 ring-black/6 dark:bg-white/10 dark:ring-white/10 lg:flex">
+              {/* Primary Navigation Tabs - always protected with shrink-0 & generous spacing */}
+              <nav
+                aria-label="Hauptnavigation"
+                className="flex shrink-0 items-center gap-1 rounded-full bg-[#f5f5f7] p-1 ring-1 ring-black/6 dark:bg-white/10 dark:ring-white/10"
+              >
                 {NAV_ITEMS.map((item) => (
                   <button
                     key={item.id}
                     onClick={() => selectTab(item.id)}
                     aria-current={activeTab === item.id ? "page" : undefined}
-                    className={`rounded-full px-3 py-1.5 text-xs font-semibold tracking-tight transition-all ${
+                    className={`whitespace-nowrap rounded-full px-3.5 py-1.5 text-xs font-semibold tracking-tight transition-all ${
                       activeTab === item.id
                         ? "bg-[#1d1d1f] text-white font-semibold shadow-2xs dark:bg-white dark:text-[#1d1d1f]"
-                        : "text-[#6e6e73] hover:text-[#1d1d1f] dark:text-slate-400 dark:hover:text-white"
+                        : "text-[#6e6e73] hover:text-[#1d1d1f] dark:text-slate-300 dark:hover:text-white"
                     }`}
                   >
                     {item.label}
                   </button>
                 ))}
-              </div>
+              </nav>
 
-              <div className="flex min-w-0 flex-wrap items-center justify-end gap-1.5 md:flex-nowrap">
-                {/* Desktop: Strg+K Quick Search Trigger */}
+              {/* Right Utility Cluster - compact icons on xl (1280..1535px), full labels on 2xl (1536px+) */}
+              <div className="flex min-w-0 shrink-0 items-center justify-end gap-1.5">
+                {/* Quick Search */}
                 <button
                   type="button"
                   onClick={() => setIsQuickSearchOpen(true)}
                   aria-label="Schnellsuche öffnen (Strg+K)"
                   title="Schnellsuche (Strg+K)"
-                  className="hidden items-center gap-1.5 rounded-[0.85rem] border border-[var(--line-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1.5 text-xs font-semibold text-[var(--text-primary)] transition-all hover:bg-[var(--bg-panel)] xl:inline-flex"
+                  className="inline-flex h-8 items-center gap-1.5 rounded-[0.85rem] border border-[var(--line-subtle)] bg-[var(--bg-elevated)] px-2.5 text-xs font-semibold text-[var(--text-primary)] transition-all hover:bg-[var(--bg-panel)]"
                 >
                   <Search size={13} className="text-slate-500 dark:text-slate-400" />
-                  <kbd className="rounded bg-black/[0.06] px-1.5 py-0.5 font-mono text-[9px] font-bold text-slate-600 dark:bg-white/10 dark:text-slate-300">
+                  <kbd className="hidden rounded bg-black/[0.06] px-1.5 py-0.5 font-mono text-[9px] font-bold text-slate-600 dark:bg-white/10 dark:text-slate-300 2xl:inline">
                     Strg+K
                   </kbd>
                 </button>
 
-                {/* Desktop: Global Alarm-Center Trigger */}
+                {/* Alarm Center */}
                 <button
                   type="button"
                   onClick={() => setIsAlarmCenterOpen(true)}
                   aria-label="Alarm-Center öffnen"
                   title="Alle Kurs-, TP- & SL-Alarme verwalten"
-                  className="hidden items-center gap-1.5 rounded-[0.85rem] border border-[var(--line-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1.5 text-xs font-semibold text-[var(--text-primary)] transition-all hover:bg-[var(--bg-panel)] sm:inline-flex"
+                  className="inline-flex h-8 items-center gap-1.5 rounded-[0.85rem] border border-[var(--line-subtle)] bg-[var(--bg-elevated)] px-2.5 text-xs font-semibold text-[var(--text-primary)] transition-all hover:bg-[var(--bg-panel)]"
                 >
                   <Bell size={13} className="text-amber-600 dark:text-amber-400" />
                   <span className="hidden 2xl:inline">Alarme</span>
                 </button>
 
-                {/* Desktop: Broker Freund Desk Quick Trigger */}
+                {/* Broker Freund KI Desk */}
                 <button
                   type="button"
                   onClick={() => setIsChatOpen((prev) => !prev)}
                   aria-label="Broker Freund KI Desk öffnen"
-                  className={`hidden items-center gap-1.5 rounded-[0.85rem] border px-2.5 py-1.5 text-xs font-semibold tracking-tight transition-all sm:inline-flex ${
+                  className={`inline-flex h-8 items-center gap-1.5 rounded-[0.85rem] border px-2.5 text-xs font-semibold tracking-tight transition-all ${
                     isChatOpen
                       ? "border-black/20 bg-[#1d1d1f] text-white shadow-sm dark:bg-white dark:text-slate-900"
                       : "border-[var(--line-subtle)] bg-[var(--bg-elevated)] text-[var(--text-primary)] hover:bg-[var(--bg-panel)]"
@@ -1850,19 +1940,18 @@ function AppContent() {
                   title="Broker Freund KI Desk öffnen"
                 >
                   <Bot size={14} className={isChatOpen ? "text-white dark:text-slate-900" : "text-slate-700 dark:text-slate-300"} />
-                  <span className="hidden 2xl:inline">Broker Freund</span>
-                  <span className="shrink-0 whitespace-nowrap rounded-full bg-emerald-500/15 px-2 py-0.5 text-[9px] font-semibold text-emerald-700 dark:text-emerald-400">
+                  <span className="shrink-0 whitespace-nowrap rounded-full bg-emerald-500/15 px-1.5 py-0.5 text-[9px] font-semibold text-emerald-700 dark:text-emerald-400">
                     KI Desk
                   </span>
                 </button>
 
-                {/* Desktop: full USD / EUR toggle */}
-                <div className="hidden rounded-[0.9rem] bg-[var(--bg-elevated)] p-0.5 ring-1 ring-[var(--line-subtle)] sm:flex">
+                {/* USD / EUR Toggle */}
+                <div className="flex h-8 items-center rounded-[0.85rem] bg-[var(--bg-elevated)] p-0.5 ring-1 ring-[var(--line-subtle)]">
                   <button
                     onClick={() => setCurrency("USD")}
                     aria-label="Währung auf USD wechseln"
                     aria-pressed={currency === "USD"}
-                    className={`rounded-[0.75rem] px-2.5 py-1.5 text-[11px] font-extrabold uppercase tracking-[0.12em] transition-all ${
+                    className={`rounded-[0.65rem] px-2 py-1 text-[10px] font-extrabold uppercase tracking-[0.1em] transition-all ${
                       currency === "USD" ? "bg-[#101114] text-white dark:bg-white dark:text-black" : "text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white"
                     }`}
                   >
@@ -1872,24 +1961,32 @@ function AppContent() {
                     onClick={() => setCurrency("EUR")}
                     aria-label="Währung auf EUR wechseln"
                     aria-pressed={currency === "EUR"}
-                    className={`rounded-[0.75rem] px-2.5 py-1.5 text-[11px] font-extrabold uppercase tracking-[0.12em] transition-all ${
+                    className={`rounded-[0.65rem] px-2 py-1 text-[10px] font-extrabold uppercase tracking-[0.1em] transition-all ${
                       currency === "EUR" ? "bg-[#101114] text-white dark:bg-white dark:text-black" : "text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white"
                     }`}
                   >
                     EUR
                   </button>
                 </div>
-                {/* Mobile: compact toggle that cycles USD <-> EUR */}
+
+                {/* Theme Selector: compact cycle button on xl, full 3-way on 2xl */}
                 <button
-                  onClick={() => setCurrency(currency === "USD" ? "EUR" : "USD")}
-                  aria-label={`Währung auf ${currency === "USD" ? "EUR" : "USD"} wechseln`}
-                  className="rounded-[1rem] border border-[var(--line-subtle)] bg-[var(--bg-elevated)] px-3 py-2 text-xs font-extrabold uppercase tracking-[0.18em] text-[var(--text-primary)] transition-colors sm:hidden"
+                  type="button"
+                  onClick={toggleTheme}
+                  aria-label="Darstellung wechseln (Hell / Dunkel / Terminal HUD)"
+                  title="Darstellung wechseln (Hell / Dunkel / HUD)"
+                  className="inline-flex h-8 items-center justify-center rounded-[0.85rem] border border-[var(--line-subtle)] bg-[var(--bg-elevated)] px-2.5 text-[10px] font-extrabold text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-panel)] 2xl:hidden"
                 >
-                  {currency}
+                  {theme === "terminal-hud" ? (
+                    <span className="text-cyan-400">HUD</span>
+                  ) : theme === "dark" ? (
+                    <Moon size={14} className="text-[#4da3ff]" />
+                  ) : (
+                    <Sun size={14} />
+                  )}
                 </button>
-                {/* Theme selector: Hell / Dunkel / Terminal HUD */}
                 <div
-                  className="flex items-center rounded-[1rem] border border-[var(--line-subtle)] bg-[var(--bg-elevated)] p-1"
+                  className="hidden h-8 items-center rounded-[0.85rem] border border-[var(--line-subtle)] bg-[var(--bg-elevated)] p-0.5 2xl:flex"
                   role="group"
                   aria-label="Darstellungsmodus wählen"
                 >
@@ -1899,13 +1996,13 @@ function AppContent() {
                     aria-label="Heller Modus"
                     aria-pressed={theme === "premium-light"}
                     title="Heller Modus"
-                    className={`rounded-[0.75rem] px-2 py-1.5 transition-colors ${
+                    className={`rounded-[0.65rem] px-2 py-1 transition-colors ${
                       theme === "premium-light"
                         ? "bg-[#101114] text-white"
                         : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                     }`}
                   >
-                    <Sun size={14} />
+                    <Sun size={13} />
                   </button>
                   <button
                     type="button"
@@ -1913,13 +2010,13 @@ function AppContent() {
                     aria-label="Dunkler Modus"
                     aria-pressed={theme === "dark"}
                     title="Dunkler Modus"
-                    className={`rounded-[0.75rem] px-2 py-1.5 transition-colors ${
+                    className={`rounded-[0.65rem] px-2 py-1 transition-colors ${
                       theme === "dark"
                         ? "bg-[#0071e3] text-white shadow-xs"
                         : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                     }`}
                   >
-                    <Moon size={14} />
+                    <Moon size={13} />
                   </button>
                   <button
                     type="button"
@@ -1927,41 +2024,47 @@ function AppContent() {
                     aria-label="Terminal HUD Modus"
                     aria-pressed={theme === "terminal-hud"}
                     title="Terminal HUD (SMART Data Visualization)"
-                    className={`rounded-[0.75rem] px-2.5 py-1.5 text-[10px] font-extrabold uppercase tracking-[0.14em] transition-colors ${
+                    className={`rounded-[0.65rem] px-2 py-1 text-[10px] font-extrabold uppercase tracking-[0.12em] transition-colors ${
                       theme === "terminal-hud"
-                        ? "bg-cyan-400 text-[#031018] shadow-[0_0_14px_rgba(34,211,238,0.45)]"
+                        ? "bg-cyan-400 text-[#031018] shadow-[0_0_12px_rgba(34,211,238,0.45)]"
                         : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                     }`}
                   >
                     HUD
                   </button>
                 </div>
+
+                {/* Install / Status / Lock: crisp icon buttons on xl, full labels on 2xl */}
                 <button
                   onClick={handleInstallApp}
-                  className={`whitespace-nowrap rounded-[0.85rem] border px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-[0.12em] transition-colors ${
+                  aria-label={installPrompt.installed ? "App ist installiert" : "Als App installieren"}
+                  className={`inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-[0.85rem] border px-2.5 text-[10px] font-bold uppercase tracking-[0.12em] transition-colors ${
                     installPrompt.installed
-                      ? "border-emerald-500/20 bg-emerald-500/10 text-emerald-700"
+                      ? "border-emerald-500/20 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400"
                       : "border-[var(--line-subtle)] bg-[var(--bg-elevated)] text-[var(--text-primary)] hover:bg-[var(--bg-panel)]"
                   }`}
                   title={installPrompt.installed ? "App ist installiert" : "Als App installieren"}
                 >
-                  {installPrompt.installed ? "Installiert" : "Installieren"}
+                  {installPrompt.installed ? <Smartphone size={13} /> : <Download size={13} />}
+                  <span className="hidden 2xl:inline">{installPrompt.installed ? "Installiert" : "Installieren"}</span>
                 </button>
-                {/* Username - shown on wide screens to prevent header overflow around 1280px */}
-                <div className="hidden max-w-[6.5rem] truncate rounded-[0.85rem] border border-[var(--line-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-[0.12em] text-[var(--text-secondary)] 2xl:block">
-                  {auth.profile?.display_name || "Private"}
-                </div>
                 <button
                   onClick={() => setIsHealthOpen(true)}
-                  className="whitespace-nowrap rounded-[0.85rem] border border-[var(--line-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-[0.12em] text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-panel)]"
+                  aria-label="Statuszentrum öffnen"
+                  title="System-Status"
+                  className="inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-[0.85rem] border border-[var(--line-subtle)] bg-[var(--bg-elevated)] px-2.5 text-[10px] font-bold uppercase tracking-[0.12em] text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-panel)]"
                 >
-                  Status
+                  <Activity size={13} />
+                  <span className="hidden 2xl:inline">Status</span>
                 </button>
                 <button
                   onClick={handleLogout}
-                  className="whitespace-nowrap rounded-[0.85rem] border border-[var(--line-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-[0.12em] text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-panel)]"
+                  aria-label="Arbeitsbereich sperren"
+                  title="Arbeitsbereich sperren"
+                  className="inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-[0.85rem] border border-[var(--line-subtle)] bg-[var(--bg-elevated)] px-2.5 text-[10px] font-bold uppercase tracking-[0.12em] text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-panel)]"
                 >
-                  Sperren
+                  <LockKeyhole size={13} />
+                  <span className="hidden 2xl:inline">Sperren</span>
                 </button>
               </div>
             </div>

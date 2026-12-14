@@ -23,6 +23,33 @@ interface BacktestTrade {
   fees_eur: number;
   tax_eur: number;
   net_eur: number;
+  r_multiple?: number;
+  mae_r?: number;
+  mfe_r?: number;
+  is_oos?: boolean;
+}
+
+interface OosSlice {
+  trades: number;
+  win_rate_pct: number;
+  profit_factor: number;
+  net_eur: number;
+  avg_r: number;
+}
+
+interface HonestyDiagnostics {
+  execution_model: string;
+  avg_r: number;
+  sqn: number;
+  sqn_label: string;
+  sample_sufficient: boolean;
+  avg_mae_r: number;
+  avg_mfe_r: number;
+  exit_efficiency_pct: number;
+  gap_sl_count: number;
+  in_sample_70: OosSlice;
+  out_of_sample_30: OosSlice;
+  oos_verdict: string;
 }
 
 interface BacktestResult {
@@ -54,6 +81,7 @@ interface BacktestResult {
     stop_model: string;
     exit_rule: string;
   };
+  honesty_diagnostics?: HonestyDiagnostics;
   equity_curve: Array<{ date: string; strategy_net_eur: number; buy_hold_eur: number }>;
   recent_trades: BacktestTrade[];
 }
@@ -374,6 +402,81 @@ export default function StrategyBacktester({
               </div>
             </div>
           </div>
+
+          {/* Honest Backtest Diagnostics: 70/30 Out-of-Sample Blind-Test + SQN + MAE/MFE */}
+          {result.honesty_diagnostics ? (
+            <div className="mt-4 grid gap-2.5 rounded-2xl border border-black/8 bg-white/75 p-3.5 text-xs dark:border-white/10 dark:bg-white/[0.03] lg:grid-cols-3">
+              <div className="rounded-xl border border-black/6 bg-black/[0.02] p-3 dark:border-white/8 dark:bg-black/20">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[9px] font-extrabold uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400">
+                    System-Qualität (SQN) &amp; Stichprobe
+                  </span>
+                  <span
+                    className={`rounded-full px-2 py-0.5 font-mono text-[10px] font-black ${
+                      !result.honesty_diagnostics.sample_sufficient
+                        ? "bg-amber-500/15 text-amber-800 dark:text-amber-300"
+                        : result.honesty_diagnostics.sqn >= 2.0 && result.honesty_diagnostics.sqn < 5.0
+                          ? "bg-emerald-500/15 text-emerald-800 dark:text-emerald-300"
+                          : "bg-rose-500/15 text-rose-800 dark:text-rose-300"
+                    }`}
+                  >
+                    SQN {result.honesty_diagnostics.sqn.toFixed(2)}
+                  </span>
+                </div>
+                <div className="mt-1.5 font-semibold text-slate-800 dark:text-slate-200">
+                  {result.honesty_diagnostics.sqn_label}
+                </div>
+                <div className="mt-1 text-[10px] text-slate-500 dark:text-slate-400">
+                  Ø R-Multiple: <strong className="font-mono">{result.honesty_diagnostics.avg_r >= 0 ? "+" : ""}{result.honesty_diagnostics.avg_r.toFixed(2)}R</strong> · {result.honesty_diagnostics.execution_model}
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-black/6 bg-black/[0.02] p-3 dark:border-white/8 dark:bg-black/20">
+                <div className="text-[9px] font-extrabold uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400">
+                  MAE / MFE &amp; Exit-Effizienz
+                </div>
+                <div className="mt-1.5 flex flex-wrap items-center gap-3 font-mono text-xs font-bold text-slate-900 dark:text-white">
+                  <span className="text-rose-700 dark:text-rose-400">MAE -{result.honesty_diagnostics.avg_mae_r.toFixed(2)}R</span>
+                  <span className="text-emerald-700 dark:text-emerald-400">MFE +{result.honesty_diagnostics.avg_mfe_r.toFixed(2)}R</span>
+                  <span>Effizienz {result.honesty_diagnostics.exit_efficiency_pct.toFixed(0)} %</span>
+                </div>
+                <div className="mt-1 text-[10px] text-slate-500 dark:text-slate-400">
+                  Overnight Gap-Stops (GAP-SL): <strong className="font-mono">{result.honesty_diagnostics.gap_sl_count}</strong>
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-black/6 bg-black/[0.02] p-3 dark:border-white/8 dark:bg-black/20">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[9px] font-extrabold uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400">
+                    70/30 Blind-Test (Out-of-Sample)
+                  </span>
+                  <span
+                    className={`rounded-full px-2 py-0.5 text-[9px] font-extrabold uppercase ${
+                      result.honesty_diagnostics.oos_verdict.startsWith("ROBUST")
+                        ? "bg-emerald-500/15 text-emerald-800 dark:text-emerald-300"
+                        : result.honesty_diagnostics.oos_verdict.startsWith("OVERFITTING")
+                          ? "bg-rose-500/15 text-rose-800 dark:text-rose-300"
+                          : "bg-amber-500/15 text-amber-800 dark:text-amber-300"
+                    }`}
+                  >
+                    {result.honesty_diagnostics.oos_verdict}
+                  </span>
+                </div>
+                <div className="mt-1.5 grid grid-cols-2 gap-2 font-mono text-[10px]">
+                  <div>
+                    <span className="text-slate-500">Train 70 %:</span>{" "}
+                    <strong>{result.honesty_diagnostics.in_sample_70.trades}T · PF {result.honesty_diagnostics.in_sample_70.profit_factor.toFixed(2)}</strong>
+                  </div>
+                  <div>
+                    <span className="text-slate-500">Blind 30 %:</span>{" "}
+                    <strong className={result.honesty_diagnostics.out_of_sample_30.net_eur >= 0 ? "text-emerald-700 dark:text-emerald-400" : "text-rose-700 dark:text-rose-400"}>
+                      {result.honesty_diagnostics.out_of_sample_30.trades}T · PF {result.honesty_diagnostics.out_of_sample_30.profit_factor.toFixed(2)}
+                    </strong>
+                  </div>
+                </div>
+              </div>
+            </div>
+          ) : null}
 
           {/* Equity Curve Chart */}
           {result.equity_curve?.length > 1 ? (

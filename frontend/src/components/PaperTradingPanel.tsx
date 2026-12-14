@@ -692,6 +692,34 @@ export default function PaperTradingPanel({ data, onAnalyze, onRefresh }: PaperT
     }
   };
 
+  const DISCIPLINE_TAGS: Array<{ id: string; label: string; good?: boolean }> = [
+    { id: "PLAN_OK", label: "Plan eingehalten", good: true },
+    { id: "ZU_FRUEH_RAUS", label: "Zu früh raus" },
+    { id: "STOP_VERSCHOBEN", label: "Stop verschoben" },
+    { id: "FOMO", label: "FOMO" },
+    { id: "EARNINGS_GAP", label: "Earnings-Gap" },
+  ];
+
+  const saveDisciplineTag = async (tradeId: string, tag: string) => {
+    setBusyId(tradeId);
+    setStatus("");
+    try {
+      const response = await fetch(`/api/trading/paper-trades/${tradeId}/journal`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ discipline_tag: tag }),
+      });
+      const payload = await response.json();
+      if (!response.ok) throw new Error(payload.detail || "Tag konnte nicht gespeichert werden.");
+      await onRefresh?.();
+      setStatus("Disziplin-Tag gespeichert.");
+    } catch (error: any) {
+      setStatus(error?.message || "Tag konnte nicht gespeichert werden.");
+    } finally {
+      setBusyId(null);
+    }
+  };
+
   return (
     <section className="space-y-6">
       <div data-testid="decision-scope-paper" className="rounded-2xl border border-amber-500/25 bg-amber-50/90 px-4 py-3 text-sm text-amber-950 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
@@ -1138,6 +1166,108 @@ export default function PaperTradingPanel({ data, onAnalyze, onRefresh }: PaperT
                       );
                     })}
                   </div>
+                </div>
+              ) : null}
+
+              {/* Ehrliches Diagnose-Labor: SQN, Stichproben-Gate, Slippage-Leck, MAE/MFE & Disziplin */}
+              {data?.honest_diagnostics ? (
+                <div className="mt-3 rounded-[1rem] border border-black/8 bg-white/80 p-3.5 text-xs dark:border-white/10 dark:bg-white/[0.04]">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[10px] font-extrabold uppercase tracking-[0.16em] text-slate-600 dark:text-slate-300">
+                      Ehrliches Diagnose-Labor (SQN · MAE/MFE · R-Leck · Disziplin)
+                    </span>
+                    <span
+                      className={`rounded-full px-2.5 py-0.5 font-mono text-[10px] font-black ${
+                        !data.honest_diagnostics.sample_sufficient
+                          ? "bg-amber-500/15 text-amber-800 dark:text-amber-300"
+                          : data.honest_diagnostics.sqn >= 2.0 && data.honest_diagnostics.sqn < 5.0
+                            ? "bg-emerald-500/15 text-emerald-800 dark:text-emerald-300"
+                            : "bg-rose-500/15 text-rose-800 dark:text-rose-300"
+                      }`}
+                    >
+                      SQN {Number(data.honest_diagnostics.sqn || 0).toFixed(2)} · {data.honest_diagnostics.sqn_label}
+                    </span>
+                  </div>
+
+                  <div
+                    className={`mt-2 rounded-xl border px-3 py-2 text-[11px] font-medium ${
+                      data.honest_diagnostics.sample_sufficient
+                        ? "border-emerald-500/20 bg-emerald-500/[0.06] text-emerald-900 dark:text-emerald-200"
+                        : "border-amber-500/30 bg-amber-500/10 text-amber-900 dark:text-amber-200"
+                    }`}
+                  >
+                    {data.honest_diagnostics.sample_warning}
+                  </div>
+
+                  <div className="mt-2.5 grid gap-2 sm:grid-cols-3">
+                    <div className="rounded-xl border border-black/6 bg-black/[0.02] p-2.5 dark:border-white/8 dark:bg-black/20">
+                      <div className="text-[9px] font-extrabold uppercase tracking-[0.12em] text-slate-500">
+                        Geplantes vs. Echtes R
+                      </div>
+                      <div className="mt-1 font-mono text-xs font-black text-slate-900 dark:text-white">
+                        Ø {Number(data.honest_diagnostics.avg_r || 0) >= 0 ? "+" : ""}
+                        {Number(data.honest_diagnostics.avg_r || 0).toFixed(2)}R · Verlust{" "}
+                        <span className={data.honest_diagnostics.slippage_leak_detected ? "text-rose-600 dark:text-rose-400" : ""}>
+                          {Number(data.honest_diagnostics.avg_loss_r || 0).toFixed(2)}R
+                        </span>
+                      </div>
+                      <div className="mt-1 text-[10px] leading-4 text-slate-600 dark:text-slate-400">
+                        {data.honest_diagnostics.slippage_leak_note}
+                      </div>
+                    </div>
+
+                    <div className="rounded-xl border border-black/6 bg-black/[0.02] p-2.5 dark:border-white/8 dark:bg-black/20">
+                      <div className="text-[9px] font-extrabold uppercase tracking-[0.12em] text-slate-500">
+                        MAE (Stop-Qualität)
+                      </div>
+                      <div className="mt-1 font-mono text-xs font-black text-rose-700 dark:text-rose-400">
+                        -{Number(data.honest_diagnostics.avg_mae_r || 0).toFixed(2)}R
+                      </div>
+                      <div className="mt-1 text-[10px] leading-4 text-slate-600 dark:text-slate-400">
+                        {data.honest_diagnostics.stop_diagnostic}
+                      </div>
+                    </div>
+
+                    <div className="rounded-xl border border-black/6 bg-black/[0.02] p-2.5 dark:border-white/8 dark:bg-black/20">
+                      <div className="text-[9px] font-extrabold uppercase tracking-[0.12em] text-slate-500">
+                        MFE &amp; Exit-Effizienz
+                      </div>
+                      <div className="mt-1 font-mono text-xs font-black text-emerald-700 dark:text-emerald-400">
+                        +{Number(data.honest_diagnostics.avg_mfe_r || 0).toFixed(2)}R ·{" "}
+                        {Number(data.honest_diagnostics.exit_efficiency_pct || 0).toFixed(0)} %
+                      </div>
+                      <div className="mt-1 text-[10px] leading-4 text-slate-600 dark:text-slate-400">
+                        {data.honest_diagnostics.exit_diagnostic}
+                      </div>
+                    </div>
+                  </div>
+
+                  {Array.isArray(data.honest_diagnostics.discipline_breakdown) &&
+                  data.honest_diagnostics.discipline_breakdown.length > 0 ? (
+                    <div className="mt-2.5 border-t border-black/6 pt-2 dark:border-white/10">
+                      <div className="text-[9px] font-extrabold uppercase tracking-[0.12em] text-slate-500">
+                        Disziplin-Bilanz (Plan eingehalten vs. Regelbrüche · {data.honest_diagnostics.tagged_count}/{data.honest_diagnostics.sample_size} bewertet)
+                      </div>
+                      <div className="mt-1.5 flex flex-wrap gap-1.5">
+                        {data.honest_diagnostics.discipline_breakdown.map((row: any) => (
+                          <span
+                            key={`disc-${row.tag}`}
+                            className={`rounded-lg border px-2 py-1 font-mono text-[10px] font-bold ${
+                              row.tag === "PLAN_OK"
+                                ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300"
+                                : row.tag === "UNTAGGED"
+                                  ? "border-black/10 bg-black/[0.03] text-slate-600 dark:border-white/10 dark:text-slate-300"
+                                  : "border-rose-500/30 bg-rose-500/10 text-rose-800 dark:text-rose-300"
+                            }`}
+                          >
+                            {row.label} ({row.trades}T): {row.net_pnl_value >= 0 ? "+" : ""}
+                            {money(row.net_pnl_value, currency)} ({row.avg_r >= 0 ? "+" : ""}
+                            {Number(row.avg_r || 0).toFixed(2)}R)
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  ) : null}
                 </div>
               ) : null}
             </div>
@@ -3426,6 +3556,31 @@ export default function PaperTradingPanel({ data, onAnalyze, onRefresh }: PaperT
                           <span>RR {entry.risk_reward || "N/A"}</span>
                           <span>Vertrauen {entry.confidence_score ?? "N/A"}</span>
                           <span>{entry.closed_at ? new Date(entry.closed_at).toLocaleDateString() : new Date(entry.opened_at).toLocaleDateString()}</span>
+                        </div>
+                        <div className="mt-3 flex flex-wrap items-center gap-1.5">
+                          <span className="text-[9px] font-extrabold uppercase tracking-[0.12em] text-slate-500">
+                            Disziplin-Tag:
+                          </span>
+                          {DISCIPLINE_TAGS.map((tag) => {
+                            const active = String(entry.discipline_tag || "UNTAGGED") === tag.id;
+                            return (
+                              <button
+                                key={tag.id}
+                                type="button"
+                                disabled={busyId === entry.id}
+                                onClick={() => void saveDisciplineTag(entry.id, tag.id)}
+                                className={`rounded-full border px-2 py-0.5 text-[10px] font-bold transition disabled:opacity-50 ${
+                                  active
+                                    ? tag.good
+                                      ? "border-emerald-500 bg-emerald-600 text-white"
+                                      : "border-rose-500 bg-rose-600 text-white"
+                                    : "border-black/10 bg-white text-slate-600 hover:bg-black/5 dark:border-white/15 dark:bg-white/5 dark:text-slate-300"
+                                }`}
+                              >
+                                {tag.label}
+                              </button>
+                            );
+                          })}
                         </div>
                         <div className="mt-3 flex flex-wrap gap-2">
                           <button

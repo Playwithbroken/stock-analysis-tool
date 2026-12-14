@@ -3462,6 +3462,7 @@ class PaperTradeJournalRequest(BaseModel):
     notes: Optional[str] = None
     exit_reason: Optional[str] = None
     lessons_learned: Optional[str] = None
+    discipline_tag: Optional[str] = None
 
 
 class PaperLearningRuleActionRequest(BaseModel):
@@ -9098,6 +9099,7 @@ def _run_walk_forward_backtest_sync(req: StrategyBacktestRequest) -> Dict[str, A
     if hist is None or len(hist) < 65:
         raise ValueError(f"Nicht genügend historische Kursdaten für {sym} ({period}).")
 
+    opens = hist["Open"].astype(float).values if "Open" in hist.columns else hist["Close"].astype(float).values
     closes = hist["Close"].astype(float).values
     highs = hist["High"].astype(float).values
     lows = hist["Low"].astype(float).values
@@ -9160,9 +9162,11 @@ def _run_walk_forward_backtest_sync(req: StrategyBacktestRequest) -> Dict[str, A
     equity_curve: List[Dict[str, Any]] = []
 
     start_idx = 52
+    split_idx = start_idx + int((n - start_idx) * 0.70)
     bh_start_price = closes[start_idx]
 
     in_pos = False
+    pending_entry: Optional[Dict[str, Any]] = None
     pos_dir = "LONG"
     pos_entry = 0.0
     pos_stop = 0.0
@@ -9172,14 +9176,60 @@ def _run_walk_forward_backtest_sync(req: StrategyBacktestRequest) -> Dict[str, A
     pos_shares = 0
     pos_entry_idx = 0
     pos_entry_date = ""
+    pos_max_adverse_r = 0.0
+    pos_max_favorable_r = 0.0
 
     for i in range(start_idx, n):
+        o_px = opens[i]
         c_px = closes[i]
         h_px = highs[i]
         l_px = lows[i]
 
+        # 1) Honest T+1 Open Execution: fill yesterday's signal at today's Open (+ realistic Ask/Bid spread)
+        if not in_pos and pending_entry is not None:
+            fill_dir = pending_entry["dir"]
+            spread_half = 0.0004  # 4 bps half-spread on entry
+            fill_px = o_px * (1.0 + spread_half) if fill_dir == "LONG" else max(0.01, o_px * (1.0 - spread_half))
+            stop_dist_local = max(pending_entry["stop_dist"], fill_px * 0.015)
+            risk_budget_eur = (equity_net * risk_pct) / 100.0
+            stop_dist_eur = stop_dist_local * fx_to_eur
+            shares = max(1, int(risk_budget_eur // max(stop_dist_eur, 0.05)))
+            max_afford = max(1, int((equity_net * 0.35) // max(fill_px * fx_to_eur, 0.05)))
+            shares = min(shares, max_afford)
+
+            in_pos = True
+            pos_dir = fill_dir
+            pos_entry = fill_px
+            pos_risk_dist = stop_dist_local
+            pos_cushion_armed = False
+            pos_shares = shares
+            pos_entry_idx = i
+            pos_entry_date = dates[i]
+            pos_max_adverse_r = 0.0
+            pos_max_favorable_r = 0.0
+            if fill_dir == "LONG":
+                pos_stop = fill_px - stop_dist_local
+                pos_tp = fill_px + stop_dist_local * rr
+            else:
+                pos_stop = fill_px + stop_dist_local
+                pos_tp = max(0.01, fill_px - stop_dist_local * rr)
+            pending_entry = None
+
         if in_pos:
-            # Smart-Cushion: once +1.0R is reached, lift/tighten stop to -0.25R (instead of harsh 0R whipsaw)
+            # Track intrabar MAE & MFE in R-multiples
+            if pos_risk_dist > 0:
+                if pos_dir == "LONG":
+                    bar_adv_r = max(0.0, (pos_entry - l_px) / pos_risk_dist)
+                    bar_fav_r = max(0.0, (h_px - pos_entry) / pos_risk_dist)
+                else:
+                    bar_adv_r = max(0.0, (h_px - pos_entry) / pos_risk_dist)
+                    bar_fav_r = max(0.0, (pos_entry - l_px) / pos_risk_dist)
+                if bar_adv_r > pos_max_adverse_r:
+                    pos_max_adverse_r = bar_adv_r
+                if bar_fav_r > pos_max_favorable_r:
+                    pos_max_favorable_r = bar_fav_r
+
+            # Smart-Cushion: once +1.0R is reached, lift/tighten stop to -0.25R
             if use_smart_cushion and not pos_cushion_armed and pos_risk_dist > 0:
                 if pos_dir == "LONG" and h_px >= pos_entry + pos_risk_dist:
                     pos_cushion_armed = True
@@ -9191,7 +9241,11 @@ def _run_walk_forward_backtest_sync(req: StrategyBacktestRequest) -> Dict[str, A
             exit_px: Optional[float] = None
             exit_reason = ""
             if pos_dir == "LONG":
-                if l_px <= pos_stop:
+                # Honest Overnight Gap-Through-Stop: if open gaps below stop, fill at worse open price!
+                if i > pos_entry_idx and o_px <= pos_stop:
+                    exit_px = o_px
+                    exit_reason = "GAP-SL"
+                elif l_px <= pos_stop:
                     exit_px = pos_stop
                     exit_reason = "CUSHION (-0.25R)" if pos_cushion_armed else "SL"
                 elif h_px >= pos_tp:
@@ -9201,7 +9255,10 @@ def _run_walk_forward_backtest_sync(req: StrategyBacktestRequest) -> Dict[str, A
                     exit_px = c_px
                     exit_reason = "TIME (20T)"
             else:
-                if h_px >= pos_stop:
+                if i > pos_entry_idx and o_px >= pos_stop:
+                    exit_px = o_px
+                    exit_reason = "GAP-SL"
+                elif h_px >= pos_stop:
                     exit_px = pos_stop
                     exit_reason = "CUSHION (-0.25R)" if pos_cushion_armed else "SL"
                 elif l_px <= pos_tp:
@@ -9235,6 +9292,11 @@ def _run_walk_forward_backtest_sync(req: StrategyBacktestRequest) -> Dict[str, A
                 trade_tax = tax_step["tax_paid_eur"]
                 trade_net = tax_step["net_after_tax"]
 
+                planned_risk_eur = max(0.01, pos_risk_dist * pos_shares * fx_to_eur)
+                realized_r = round(trade_net / planned_risk_eur, 2)
+                mfe_r = round(pos_max_favorable_r, 2)
+                mae_r = round(pos_max_adverse_r, 2)
+
                 total_fees_eur += friction_eur
                 total_tax_eur += trade_tax
                 gross_pnl_sum_eur += gross_eur
@@ -9258,12 +9320,16 @@ def _run_walk_forward_backtest_sync(req: StrategyBacktestRequest) -> Dict[str, A
                         "fees_eur": round(friction_eur, 2),
                         "tax_eur": round(trade_tax, 2),
                         "net_eur": round(trade_net, 2),
+                        "r_multiple": realized_r,
+                        "mae_r": mae_r,
+                        "mfe_r": mfe_r,
+                        "is_oos": pos_entry_idx >= split_idx,
                     }
                 )
                 in_pos = False
 
-        if not in_pos and i < n - 1 and not np.isnan(sma20[i]) and not np.isnan(sma50[i]) and not np.isnan(atr14[i]):
-            # Evaluate causal signal at close of bar i
+        if not in_pos and pending_entry is None and i < n - 1 and not np.isnan(sma20[i]) and not np.isnan(sma50[i]) and not np.isnan(atr14[i]):
+            # Evaluate causal signal at close of bar i -> schedule for T+1 Open (bar i+1)
             sig_dir: Optional[str] = None
             prev_high20 = float(np.max(highs[i - 20 : i])) if i >= 20 else c_px
             prev_low20 = float(np.min(lows[i - 20 : i])) if i >= 20 else c_px
@@ -9289,27 +9355,7 @@ def _run_walk_forward_backtest_sync(req: StrategyBacktestRequest) -> Dict[str, A
 
             if sig_dir:
                 stop_dist_local = max(atr14[i] * 1.5, c_px * 0.018) if use_atr_stop else (c_px * 0.03)
-                risk_budget_eur = (equity_net * risk_pct) / 100.0
-                stop_dist_eur = stop_dist_local * fx_to_eur
-                shares = max(1, int(risk_budget_eur // max(stop_dist_eur, 0.05)))
-                # Cap single position at 35% of equity so simulation stays realistic
-                max_afford = max(1, int((equity_net * 0.35) // max(c_px * fx_to_eur, 0.05)))
-                shares = min(shares, max_afford)
-
-                in_pos = True
-                pos_dir = sig_dir
-                pos_entry = c_px
-                pos_risk_dist = stop_dist_local
-                pos_cushion_armed = False
-                pos_shares = shares
-                pos_entry_idx = i
-                pos_entry_date = dates[i]
-                if sig_dir == "LONG":
-                    pos_stop = c_px - stop_dist_local
-                    pos_tp = c_px + stop_dist_local * rr
-                else:
-                    pos_stop = c_px + stop_dist_local
-                    pos_tp = max(0.01, c_px - stop_dist_local * rr)
+                pending_entry = {"dir": sig_dir, "stop_dist": stop_dist_local}
 
         # Sample ~60 points along equity curve for crisp rendering
         step_mod = max(1, (n - start_idx) // 60)
@@ -9335,6 +9381,60 @@ def _run_walk_forward_backtest_sync(req: StrategyBacktestRequest) -> Dict[str, A
     expectancy_eur = round(net_return_eur / total_trades, 2) if total_trades > 0 else 0.0
     bh_return_pct = round(((closes[-1] / bh_start_price) - 1.0) * 100.0, 2) if bh_start_price > 0 else 0.0
 
+    # Honest SQN, MAE/MFE & 70/30 Out-of-Sample Split
+    r_values = [float(t["r_multiple"]) for t in trades_log]
+    avg_r = float(np.mean(r_values)) if r_values else 0.0
+    std_r = float(np.std(r_values, ddof=1)) if len(r_values) >= 2 else 0.0
+    sqn = round((avg_r / std_r) * (len(r_values) ** 0.5), 2) if (std_r > 1e-6 and len(r_values) >= 2) else 0.0
+    if total_trades < 30:
+        sqn_label = f"Stichprobe zu klein (N={total_trades} < 30)"
+    elif sqn >= 5.0:
+        sqn_label = "Verdächtig hoch (Overfitting prüfen!)"
+    elif sqn >= 2.5:
+        sqn_label = "Profi-Niveau"
+    elif sqn >= 1.6:
+        sqn_label = "Solide Basis"
+    else:
+        sqn_label = "Keine statistische Edge"
+
+    avg_mae_r = round(float(np.mean([t["mae_r"] for t in trades_log])), 2) if trades_log else 0.0
+    avg_mfe_r = round(float(np.mean([t["mfe_r"] for t in trades_log])), 2) if trades_log else 0.0
+    gap_sl_count = sum(1 for t in trades_log if t["exit_reason"] == "GAP-SL")
+    win_effs = [
+        min(100.0, max(0.0, (t["r_multiple"] / t["mfe_r"]) * 100.0))
+        for t in wins
+        if t.get("mfe_r", 0) > 0.1
+    ]
+    exit_efficiency_pct = round(float(np.mean(win_effs)), 1) if win_effs else 0.0
+
+    def _slice_stats(slice_trades: List[Dict[str, Any]]) -> Dict[str, Any]:
+        cnt = len(slice_trades)
+        if cnt == 0:
+            return {"trades": 0, "win_rate_pct": 0.0, "profit_factor": 0.0, "net_eur": 0.0, "avg_r": 0.0}
+        w_sum = sum(t["net_eur"] for t in slice_trades if t["net_eur"] > 0)
+        l_sum = abs(sum(t["net_eur"] for t in slice_trades if t["net_eur"] <= 0))
+        pf = round(w_sum / l_sum, 2) if l_sum > 0 else (9.99 if w_sum > 0 else 0.0)
+        return {
+            "trades": cnt,
+            "win_rate_pct": round(sum(1 for t in slice_trades if t["net_eur"] > 0) / cnt * 100.0, 1),
+            "profit_factor": pf,
+            "net_eur": round(sum(t["net_eur"] for t in slice_trades), 2),
+            "avg_r": round(float(np.mean([t["r_multiple"] for t in slice_trades])), 2),
+        }
+
+    is_trades = [t for t in trades_log if not t["is_oos"]]
+    oos_trades = [t for t in trades_log if t["is_oos"]]
+    is_stats = _slice_stats(is_trades)
+    oos_stats = _slice_stats(oos_trades)
+    if oos_stats["trades"] < 3:
+        oos_verdict = "ZU WENIG BLIND-TEST TRADES"
+    elif oos_stats["profit_factor"] >= 1.15 and oos_stats["net_eur"] > 0:
+        oos_verdict = "ROBUST (OUT-OF-SAMPLE BESTÄTIGT)"
+    elif is_stats["net_eur"] > 0 and oos_stats["net_eur"] <= 0:
+        oos_verdict = "OVERFITTING-WARNUNG (OOS NEGATIV)"
+    else:
+        oos_verdict = "KEINE KLARE OOS-EDGE"
+
     latest_atr_val = float(atr14[-1]) if not np.isnan(atr14[-1]) else (closes[-1] * 0.022)
     suggested_stop_pct = round(max(1.8, min(8.0, ((latest_atr_val * 1.5) / closes[-1]) * 100.0)), 2) if closes[-1] > 0 else 3.0
     entry_rules_map = {
@@ -9345,8 +9445,10 @@ def _run_walk_forward_backtest_sync(req: StrategyBacktestRequest) -> Dict[str, A
     }
     rules_summary = {
         "entry_rule": entry_rules_map.get(req.strategy, entry_rules_map["combo_long_short"])
-        + (" · SMA200-Regimefilter aktiv" if use_regime_filter else ""),
-        "stop_model": f"Volatilitäts-adaptiv 1,5× ATR(14) (aktuell ~{suggested_stop_pct:.1f} %)" if use_atr_stop else "Fixer 3,0 % Stop-Loss",
+        + (" · SMA200-Regimefilter" if use_regime_filter else "")
+        + " · Ausführung T+1 Open (kein Lookahead)",
+        "stop_model": (f"1,5× ATR(14) (~{suggested_stop_pct:.1f} %)" if use_atr_stop else "Fixer 3,0 % Stop")
+        + " · inkl. Overnight-Gap-Slippage",
         "exit_rule": f"TP bei {rr:.1f}R · Time-Stop 20T" + (" · Smart-Cushion (-0,25R ab +1,0R)" if use_smart_cushion else ""),
     }
 
@@ -9375,6 +9477,20 @@ def _run_walk_forward_backtest_sync(req: StrategyBacktestRequest) -> Dict[str, A
         "suggested_rr": rr,
         "suggested_direction": "SHORT" if req.strategy == "short_breakdown" else "LONG",
         "rules_summary": rules_summary,
+        "honesty_diagnostics": {
+            "execution_model": "T+1 Open + Ask/Bid-Spread + Overnight-Gap-SL",
+            "avg_r": round(avg_r, 2),
+            "sqn": sqn,
+            "sqn_label": sqn_label,
+            "sample_sufficient": total_trades >= 30,
+            "avg_mae_r": avg_mae_r,
+            "avg_mfe_r": avg_mfe_r,
+            "exit_efficiency_pct": exit_efficiency_pct,
+            "gap_sl_count": gap_sl_count,
+            "in_sample_70": is_stats,
+            "out_of_sample_30": oos_stats,
+            "oos_verdict": oos_verdict,
+        },
         "equity_curve": equity_curve,
         "recent_trades": list(reversed(trades_log[-12:])),
     }
@@ -11736,7 +11852,10 @@ async def update_paper_trade_journal(trade_id: str, req: PaperTradeJournalReques
             notes=req.notes,
             exit_reason=req.exit_reason,
             lessons_learned=req.lessons_learned,
+            discipline_tag=req.discipline_tag,
         )
+        # Invalidate paper dashboard cache so journal updates show immediately
+        _PAPER_DASHBOARD_CACHE["ts"] = 0.0
         return convert_numpy_types(trade)
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))

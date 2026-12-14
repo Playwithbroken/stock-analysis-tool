@@ -19,7 +19,12 @@ import yfinance as yf
 from src.storage import PortfolioManager
 from src.strategy_library import StrategyLibrary
 from src.decision_scope import attach_scope, paper_scope, scope_for_strategy_status
-from src.performance_metrics import build_trade_performance
+from src.performance_metrics import (
+    apply_discipline_tag,
+    build_honest_trade_diagnostics,
+    build_trade_performance,
+    extract_discipline_tag,
+)
 from src.option_data_provider import TradierOptionDataProvider
 from src.paper_learning_service import PaperLearningService
 from src.fast_paper_safety_service import FastPaperSafetyService
@@ -390,6 +395,7 @@ class PaperTradingService:
             "strategy_dimension_performance": self._build_strategy_dimension_performance(closed_trades),
             "current_entry_market_regime": current_entry_regime,
             "smart_rotation_candidates": smart_rotation_candidates,
+            "honest_diagnostics": build_honest_trade_diagnostics(closed_trades),
             "journal": self._build_journal(trades),
             "outcomes": self._build_outcome_dashboard(),
             "outcome_learning": outcome_learning,
@@ -1713,12 +1719,24 @@ class PaperTradingService:
         notes: Optional[str] = None,
         exit_reason: Optional[str] = None,
         lessons_learned: Optional[str] = None,
+        discipline_tag: Optional[str] = None,
     ) -> Dict[str, Any]:
+        effective_lessons = lessons_learned
+        if discipline_tag is not None:
+            existing_lessons = lessons_learned
+            if existing_lessons is None:
+                try:
+                    existing_trades = self.portfolio_manager.get_paper_trades()
+                    match = next((t for t in existing_trades if str(t.get("id")) == str(trade_id)), None)
+                    existing_lessons = str(match.get("lessons_learned") or "") if match else ""
+                except Exception:
+                    existing_lessons = ""
+            effective_lessons = apply_discipline_tag(existing_lessons, discipline_tag)
         updated = self.portfolio_manager.update_paper_trade_journal(
             trade_id,
             notes=notes,
             exit_reason=exit_reason,
-            lessons_learned=lessons_learned,
+            lessons_learned=effective_lessons,
         )
         if not updated:
             raise ValueError("Trade not found.")
@@ -7221,6 +7239,7 @@ class PaperTradingService:
                     "notes": trade.get("notes"),
                     "exit_reason": trade.get("exit_reason"),
                     "lessons_learned": trade.get("lessons_learned"),
+                    "discipline_tag": extract_discipline_tag(trade),
                     "pnl_pct": pnl_pct,
                     "invested_value": trade.get("invested_value"),
                     "current_value": trade.get("current_value"),

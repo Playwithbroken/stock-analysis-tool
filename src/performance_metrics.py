@@ -859,5 +859,249 @@ def simulate_what_if_scenarios_eur(
     }
 
 
+DISCIPLINE_TAG_LABELS: Dict[str, str] = {
+    "PLAN_OK": "Plan eingehalten",
+    "ZU_FRUEH_RAUS": "Zu früh raus (Angst)",
+    "STOP_VERSCHOBEN": "Stop verschoben / ignoriert",
+    "FOMO": "FOMO / Hinterhergelaufen",
+    "EARNINGS_GAP": "Earnings-/Overnight-Gap",
+    "UNTAGGED": "Noch nicht bewertet",
+}
+
+
+def extract_discipline_tag(trade: Dict[str, Any]) -> str:
+    """Extract canonical discipline tag from trade field or [TAG:...] prefix in lessons_learned."""
+    import re
+    direct = str(trade.get("discipline_tag") or "").strip().upper()
+    if direct in DISCIPLINE_TAG_LABELS and direct != "UNTAGGED":
+        return direct
+    lessons = str(trade.get("lessons_learned") or "")
+    match = re.search(r"\[TAG:([A-Z_]+)\]", lessons)
+    if match and match.group(1) in DISCIPLINE_TAG_LABELS:
+        return match.group(1)
+    return "UNTAGGED"
+
+
+def apply_discipline_tag(lessons_learned: str | None, discipline_tag: str | None) -> str | None:
+    """Embed/replace [TAG:...] cleanly inside lessons_learned without DB schema migration."""
+    import re
+    clean_tag = str(discipline_tag or "").strip().upper()
+    base = str(lessons_learned or "").strip()
+    base_no_tag = re.sub(r"\[TAG:[A-Z_]+\]\s*", "", base).strip()
+    if not clean_tag or clean_tag == "UNTAGGED" or clean_tag not in DISCIPLINE_TAG_LABELS:
+        return base_no_tag if base_no_tag else (lessons_learned if lessons_learned is not None else None)
+    return f"[TAG:{clean_tag}] {base_no_tag}".strip()
+
+
+def build_honest_trade_diagnostics(trades: Iterable[Dict[str, Any]]) -> Dict[str, Any]:
+    """
+    Honest trading diagnostics inspired by institutional journals & QuantConnect/Nautilus best practices:
+    - SQN (System Quality Number) with strict N >= 30 sample gate
+    - Planned vs. Executed R-Multiples (slippage/gap leak detection)
+    - MAE / MFE & Exit Efficiency diagnostics
+    - Rule-Adherence vs. Discipline-Break attribution
+    """
+    import math
+
+    closed = [
+        t for t in trades
+        if str(t.get("status") or "").lower() == "closed"
+        or t.get("realized_pnl_value") is not None
+        or t.get("realized_pnl_pct") is not None
+    ]
+    n = len(closed)
+    if n == 0:
+        return {
+            "sample_size": 0,
+            "minimum_sample": 30,
+            "sample_sufficient": False,
+            "sample_warning": "Noch keine geschlossenen Trades – mindestens 30 Trades nötig, bevor eine Edge als belegt gilt.",
+            "avg_r": 0.0,
+            "std_r": 0.0,
+            "sqn": 0.0,
+            "sqn_label": "Noch keine Daten",
+            "avg_win_r": 0.0,
+            "avg_loss_r": 0.0,
+            "slippage_leak_detected": False,
+            "slippage_leak_note": "Noch keine Verlust-Trades zur Prüfung von geplanter vs. echter Ausführung.",
+            "avg_mae_r": 0.0,
+            "avg_mfe_r": 0.0,
+            "exit_efficiency_pct": 0.0,
+            "stop_diagnostic": "Daten werden ab dem ersten geschlossenen Trade ausgewertet.",
+            "exit_diagnostic": "Daten werden ab dem ersten geschlossenen Trade ausgewertet.",
+            "discipline_breakdown": [],
+            "tagged_count": 0,
+        }
+
+    r_values: list[float] = []
+    win_rs: list[float] = []
+    loss_rs: list[float] = []
+    mae_rs: list[float] = []
+    mfe_rs: list[float] = []
+    exit_effs: list[float] = []
+    tag_buckets: Dict[str, Dict[str, Any]] = {}
+
+    for t in closed:
+        entry = float(t.get("entry_price") or 0.0)
+        exit_p = float(t.get("closed_price") or t.get("exit_price") or entry)
+        stop = float(t.get("stop_loss") or t.get("invalidation_price") or 0.0)
+        qty = float(t.get("quantity") or 1.0)
+        direction = str(t.get("direction") or "long").strip().lower()
+        pnl_val = float(t.get("realized_pnl_value") or 0.0)
+        pnl_pct = float(t.get("realized_pnl_pct") or 0.0)
+
+        risk_per_share = abs(entry - stop) if (entry > 0 and stop > 0 and abs(entry - stop) > 1e-4) else (entry * 0.03 if entry > 0 else 1.0)
+        planned_risk_val = max(0.01, risk_per_share * qty)
+
+        if t.get("r_multiple") is not None:
+            r_mult = float(t["r_multiple"])
+        elif pnl_val != 0.0 and entry > 0:
+            r_mult = pnl_val / planned_risk_val
+        elif entry > 0 and risk_per_share > 0:
+            delta = (entry - exit_p) if direction == "short" else (exit_p - entry)
+            r_mult = delta / risk_per_share
+        else:
+            r_mult = pnl_pct / 3.0
+
+        r_mult = max(-10.0, min(20.0, r_mult))
+        r_values.append(r_mult)
+        if r_mult > 0.02:
+            win_rs.append(r_mult)
+        elif r_mult < -0.02:
+            loss_rs.append(r_mult)
+
+        # MAE / MFE from tracked excursion or honest realized bounds
+        if t.get("mae_r") is not None:
+            mae_r = max(0.0, float(t["mae_r"]))
+        else:
+            worst_px = float(t.get("lowest_price") or t.get("max_adverse_price") or 0.0) if direction != "short" else float(t.get("highest_price") or t.get("max_adverse_price") or 0.0)
+            if worst_px > 0 and entry > 0:
+                adv = (entry - worst_px) if direction != "short" else (worst_px - entry)
+                mae_r = max(0.0, adv / risk_per_share)
+            else:
+                mae_r = abs(min(0.0, r_mult))
+
+        if t.get("mfe_r") is not None:
+            mfe_r = max(0.0, float(t["mfe_r"]))
+        else:
+            best_px = float(t.get("highest_price") or t.get("max_favorable_price") or 0.0) if direction != "short" else float(t.get("lowest_price") or t.get("max_favorable_price") or 0.0)
+            if best_px > 0 and entry > 0:
+                fav = (best_px - entry) if direction != "short" else (entry - best_px)
+                mfe_r = max(0.0, fav / risk_per_share)
+            else:
+                mfe_r = max(0.0, r_mult)
+
+        mae_rs.append(mae_r)
+        mfe_rs.append(mfe_r)
+        if r_mult > 0 and mfe_r > 0.1:
+            exit_effs.append(min(100.0, max(0.0, (r_mult / mfe_r) * 100.0)))
+
+        tag = extract_discipline_tag(t)
+        bucket = tag_buckets.setdefault(tag, {
+            "tag": tag,
+            "label": DISCIPLINE_TAG_LABELS.get(tag, tag),
+            "trades": 0,
+            "net_pnl_value": 0.0,
+            "sum_r": 0.0,
+        })
+        bucket["trades"] += 1
+        bucket["net_pnl_value"] += pnl_val
+        bucket["sum_r"] += r_mult
+
+    avg_r = sum(r_values) / n
+    if n >= 2:
+        variance = sum((x - avg_r) ** 2 for x in r_values) / (n - 1)
+        std_r = math.sqrt(max(0.0, variance))
+    else:
+        std_r = 0.0
+    sqn = round((avg_r / std_r) * math.sqrt(n), 2) if (std_r > 1e-6 and n >= 2) else 0.0
+
+    sample_sufficient = n >= 30
+    if not sample_sufficient:
+        sqn_label = f"Stichprobe zu klein ({n}/30 Trades)"
+        sample_warning = (
+            f"Erst {n} von 30 geschlossenen Trades: Ergebnisse können noch statistisches Rauschen sein — "
+            "Strategie-Parameter NICHT vorschnell umbauen!"
+        )
+    elif sqn >= 5.0:
+        sqn_label = "Verdächtig hoch (Overfitting / Fill-Bias prüfen!)"
+        sample_warning = "Ausreichende Stichprobe, aber extrem hoher SQN — Ausführungs-Realismus prüfen."
+    elif sqn >= 2.5:
+        sqn_label = "Profi-Niveau (stabile Edge)"
+        sample_warning = "Belastbare Stichprobe (≥ 30 Trades) mit statistisch sauberer Edge."
+    elif sqn >= 1.6:
+        sqn_label = "Solide Basis (ausbaufähig)"
+        sample_warning = "Belastbare Stichprobe (≥ 30 Trades) — System arbeitet leicht positiv."
+    else:
+        sqn_label = "Keine statistische Edge (SQN < 1,6)"
+        sample_warning = "Achtung: Über ≥ 30 Trades keine tragfähige Edge — Setup-Filter oder Exits schärfen!"
+
+    avg_win_r = round(sum(win_rs) / len(win_rs), 2) if win_rs else 0.0
+    avg_loss_r = round(sum(loss_rs) / len(loss_rs), 2) if loss_rs else 0.0
+    slippage_leak = bool(loss_rs and avg_loss_r < -1.15)
+    if slippage_leak:
+        slippage_note = (
+            f"Ausführungs-Leck erkannt: Ø Verlust liegt bei {avg_loss_r:.2f}R statt geplanten -1,00R "
+            "(Slippage, Overnight-Gaps oder verschobener Stop!)."
+        )
+    elif loss_rs:
+        slippage_note = f"Stop-Disziplin sauber: Ø Verlust liegt bei {avg_loss_r:.2f}R (Ziel ≈ -1,00R)."
+    else:
+        slippage_note = "Bisher keine Verlust-Trades im Sample."
+
+    avg_mae_r = round(sum(mae_rs) / len(mae_rs), 2) if mae_rs else 0.0
+    avg_mfe_r = round(sum(mfe_rs) / len(mfe_rs), 2) if mfe_rs else 0.0
+    exit_eff = round(sum(exit_effs) / len(exit_effs), 1) if exit_effs else 0.0
+
+    if avg_mae_r > 0.95:
+        stop_diag = f"Hoher Ø MAE ({avg_mae_r:.2f}R): Einstiege erfolgen zu früh oder Stops stehen in der Noise-Zone."
+    elif avg_mae_r > 0.0:
+        stop_diag = f"Gesunder Ø MAE ({avg_mae_r:.2f}R): Stops liegen im normalen Schwankungsbereich."
+    else:
+        stop_diag = "MAE wird mit jedem geschlossenen Trade präziser."
+
+    if exit_effs and exit_eff < 55.0:
+        exit_diag = f"Niedrige Exit-Effizienz ({exit_eff:.0f} % bei Ø MFE +{avg_mfe_r:.2f}R): Du lässt zu viel offenen Gewinn liegen!"
+    elif exit_effs:
+        exit_diag = f"Starke Exit-Effizienz ({exit_eff:.0f} % bei Ø MFE +{avg_mfe_r:.2f}R): Gewinne werden sauber gesichert."
+    else:
+        exit_diag = "Exit-Effizienz wird nach den ersten Gewinner-Trades berechnet."
+
+    discipline_breakdown = []
+    for item in tag_buckets.values():
+        cnt = item["trades"]
+        discipline_breakdown.append({
+            "tag": item["tag"],
+            "label": item["label"],
+            "trades": cnt,
+            "net_pnl_value": round(item["net_pnl_value"], 2),
+            "avg_r": round(item["sum_r"] / cnt, 2) if cnt else 0.0,
+        })
+    discipline_breakdown.sort(key=lambda row: (row["tag"] == "UNTAGGED", -row["trades"]))
+    tagged_count = sum(row["trades"] for row in discipline_breakdown if row["tag"] != "UNTAGGED")
+
+    return {
+        "sample_size": n,
+        "minimum_sample": 30,
+        "sample_sufficient": sample_sufficient,
+        "sample_warning": sample_warning,
+        "avg_r": round(avg_r, 2),
+        "std_r": round(std_r, 2),
+        "sqn": sqn,
+        "sqn_label": sqn_label,
+        "avg_win_r": avg_win_r,
+        "avg_loss_r": avg_loss_r,
+        "slippage_leak_detected": slippage_leak,
+        "slippage_leak_note": slippage_note,
+        "avg_mae_r": avg_mae_r,
+        "avg_mfe_r": avg_mfe_r,
+        "exit_efficiency_pct": exit_eff,
+        "stop_diagnostic": stop_diag,
+        "exit_diagnostic": exit_diag,
+        "discipline_breakdown": discipline_breakdown,
+        "tagged_count": tagged_count,
+    }
+
+
 
 

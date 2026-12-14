@@ -127,6 +127,86 @@ class TestTradingUpgradesV2(unittest.TestCase):
         self.assertEqual(rot[0]["ticker"], "NVDA")
         self.assertEqual(rot[1]["ticker"], "AMD")
 
+    def test_backtester_honesty_diagnostics_oos_and_gap_sl(self):
+        import api
+        dates = pd.date_range("2024-01-01", periods=260, freq="B")
+        t = np.arange(260)
+        closes = 100.0 + t * 0.22 + np.sin(t / 5.0) * 3.5
+        opens = closes * 0.999
+        highs = closes * 1.015
+        lows = closes * 0.985
+        # Inject a brutal overnight gap-down (-12%) in the middle to trigger GAP-SL
+        for idx in (110, 165, 220):
+            opens[idx] = closes[idx - 1] * 0.88
+            lows[idx] = opens[idx] * 0.99
+            closes[idx] = opens[idx] * 1.005
+        df = pd.DataFrame(
+            {"Open": opens, "High": highs, "Low": lows, "Close": closes, "Volume": np.full(260, 1_800_000.0)},
+            index=dates,
+        )
+        mock_ticker = MagicMock()
+        mock_ticker.history.return_value = df
+        req = api.StrategyBacktestRequest(
+            ticker="AAPL",
+            strategy="momentum_breakout",
+            period="1y",
+            use_atr_stop=True,
+            use_regime_filter=True,
+            use_smart_cushion=True,
+        )
+        with patch("yfinance.Ticker", return_value=mock_ticker):
+            res = api._run_walk_forward_backtest_sync(req)
+        hd = res["honesty_diagnostics"]
+        self.assertIn("T+1 Open", hd["execution_model"])
+        self.assertIn("in_sample_70", hd)
+        self.assertIn("out_of_sample_30", hd)
+        self.assertIn("oos_verdict", hd)
+        self.assertIn("sqn", hd)
+
+    def test_honest_diagnostics_sample_gate_slippage_leak_and_discipline(self):
+        from src.performance_metrics import (
+            apply_discipline_tag,
+            build_honest_trade_diagnostics,
+            extract_discipline_tag,
+        )
+        tagged_text = apply_discipline_tag("Guter Einstieg am VAL", "PLAN_OK")
+        self.assertEqual(extract_discipline_tag({"lessons_learned": tagged_text}), "PLAN_OK")
+        retagged = apply_discipline_tag(tagged_text, "FOMO")
+        self.assertEqual(extract_discipline_tag({"lessons_learned": retagged}), "FOMO")
+
+        trades = [
+            {
+                "status": "closed",
+                "entry_price": 100.0,
+                "stop_loss": 97.0,
+                "closed_price": 106.0,
+                "quantity": 10,
+                "realized_pnl_value": 60.0,
+                "mfe_r": 2.5,
+                "mae_r": 0.4,
+                "lessons_learned": apply_discipline_tag("Sauber gehalten", "PLAN_OK"),
+            },
+            {
+                "status": "closed",
+                "entry_price": 100.0,
+                "stop_loss": 97.0,
+                "closed_price": 95.5,
+                "quantity": 10,
+                "realized_pnl_value": -45.0,
+                "mfe_r": 0.2,
+                "mae_r": 1.5,
+                "lessons_learned": apply_discipline_tag("Hinterhergelaufen", "FOMO"),
+            },
+        ]
+        diag = build_honest_trade_diagnostics(trades)
+        self.assertFalse(diag["sample_sufficient"])
+        self.assertTrue(diag["slippage_leak_detected"])
+        self.assertAlmostEqual(diag["avg_loss_r"], -1.5, places=1)
+        self.assertEqual(diag["tagged_count"], 2)
+        tags = {row["tag"]: row for row in diag["discipline_breakdown"]}
+        self.assertEqual(tags["PLAN_OK"]["net_pnl_value"], 60.0)
+        self.assertEqual(tags["FOMO"]["net_pnl_value"], -45.0)
+
 
 if __name__ == "__main__":
     unittest.main()

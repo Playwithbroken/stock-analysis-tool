@@ -198,6 +198,15 @@ export default function ScalableOrderTicket({
   const [copiedChip, setCopiedChip] = useState<string | null>(null);
   const [bracketBusy, setBracketBusy] = useState(false);
   const [bracketFeedback, setBracketFeedback] = useState<string | null>(null);
+  const [plannerMode, setPlannerMode] = useState<"scale_out" | "scale_in">("scale_out");
+  const [macroShield, setMacroShield] = useState<{
+    blackout_active?: boolean;
+    status?: string;
+    severity?: string;
+    headline?: string;
+    message?: string;
+    next_event?: { name?: string; minutes_until?: number; time_cet?: string };
+  } | null>(null);
   const [addedToPortfolio, setAddedToPortfolio] = useState(false);
   const [addingPortfolio, setAddingPortfolio] = useState(false);
   const [quoteSpread, setQuoteSpread] = useState<{
@@ -305,15 +314,18 @@ export default function ScalableOrderTicket({
     Promise.allSettled([
       fetch(`/api/trading/volume-profile/${encodeURIComponent(sym)}`).then((r) => (r.ok ? r.json() : null)),
       fetch(`/api/trading/gex/${encodeURIComponent(sym)}`).then((r) => (r.ok ? r.json() : null)),
-    ]).then(([vpRes, gexRes]) => {
+      fetch(`/api/trading/macro-shield?ticker=${encodeURIComponent(sym)}`).then((r) => (r.ok ? r.json() : null)),
+    ]).then(([vpRes, gexRes, macroRes]) => {
       if (!active) return;
       const vp = vpRes.status === "fulfilled" ? vpRes.value : null;
       const gex = gexRes.status === "fulfilled" ? gexRes.value : null;
+      const macro = macroRes.status === "fulfilled" ? macroRes.value : null;
       setEdgeLevels({
         val: typeof vp?.val_price === "number" ? vp.val_price : undefined,
         poc: typeof vp?.poc_price === "number" ? vp.poc_price : undefined,
         putWall: typeof gex?.put_wall === "number" ? gex.put_wall : undefined,
       });
+      setMacroShield(macro);
     });
     return () => {
       active = false;
@@ -1041,6 +1053,25 @@ export default function ScalableOrderTicket({
         </div>
       </div>
 
+      {/* Makro-Event-Blackout Warnung (FOMC / CPI / NFP / EZB) */}
+      {macroShield &&
+      (macroShield.blackout_active ||
+        /blackout|critical|high|red/i.test(String(macroShield.status || macroShield.severity || "")) ||
+        (typeof macroShield.next_event?.minutes_until === "number" &&
+          macroShield.next_event.minutes_until >= 0 &&
+          macroShield.next_event.minutes_until <= 60)) ? (
+        <div className="mt-3 flex flex-wrap items-center gap-2 rounded-2xl border border-rose-500/40 bg-rose-500/12 px-4 py-2.5 text-xs text-rose-900 dark:text-rose-200">
+          <AlertTriangle size={14} className="shrink-0 text-rose-600 dark:text-rose-400" />
+          <span className="font-black uppercase tracking-[0.1em]">MAKRO-BLACKOUT:</span>
+          <span>
+            {macroShield.next_event?.name
+              ? `${macroShield.next_event.name}${typeof macroShield.next_event.minutes_until === "number" ? ` in ${macroShield.next_event.minutes_until} Min.` : ""}`
+              : macroShield.headline || macroShield.message || "High-Impact Makro-Event (FOMC/CPI/NFP/EZB) aktiv"}{" "}
+            — Spread-Explosion &amp; Whipsaw-Risiko! Order erst nach Release platzieren.
+          </span>
+        </div>
+      ) : null}
+
       {/* Depot-Klumpen- & Korrelations-Warnung */}
       {portfolioClusterInfo.existingShares > 0 ||
       portfolioClusterInfo.sameClusterHeld.length > 0 ||
@@ -1299,31 +1330,86 @@ export default function ScalableOrderTicket({
         </div>
       </div>
 
-      {/* 2-Stage Scale-Out Planner */}
+      {/* 2-Stufen Scale-Out / Scale-In Pyramiding Planner (umschaltbar, null Duplikat) */}
       <div className="mt-3 rounded-2xl border border-black/8 bg-white/70 px-4 py-3 dark:border-white/10 dark:bg-white/[0.03]">
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-          <div className="flex flex-wrap items-center gap-3">
-            <span className="font-extrabold uppercase tracking-[0.12em] text-[10px] text-slate-600 dark:text-slate-300">
-              2-Stufen Scale-Out Plan:
-            </span>
-            <span className="font-mono text-[11px] font-bold text-emerald-700 dark:text-emerald-300">
-              1) 50 % ({calc.half1Shares} Stk.) @ TP1 {fmtDe(calc.tp1Price)} {currency} (+1,5R) → Stop auf Break-Even
-            </span>
-            {calc.half2Shares > 0 ? (
-              <span className="font-mono text-[11px] font-bold text-indigo-700 dark:text-indigo-300">
-                2) 50 % ({calc.half2Shares} Stk.) Runner @ TP2 {fmtDe(calc.targetPrice)} {currency}
-              </span>
-            ) : null}
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex rounded-lg border border-black/10 bg-black/[0.03] p-0.5 dark:border-white/15 dark:bg-white/5">
+              <button
+                type="button"
+                onClick={() => setPlannerMode("scale_out")}
+                className={`rounded-md px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-[0.08em] ${
+                  plannerMode === "scale_out"
+                    ? "bg-slate-900 text-white dark:bg-white dark:text-black"
+                    : "text-slate-500 dark:text-slate-300"
+                }`}
+              >
+                Scale-Out (Ausstieg)
+              </button>
+              <button
+                type="button"
+                onClick={() => setPlannerMode("scale_in")}
+                className={`rounded-md px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-[0.08em] ${
+                  plannerMode === "scale_in"
+                    ? "bg-slate-900 text-white dark:bg-white dark:text-black"
+                    : "text-slate-500 dark:text-slate-300"
+                }`}
+              >
+                Scale-In Pyramiding
+              </button>
+            </div>
+            {plannerMode === "scale_out" ? (
+              <>
+                <span className="font-mono text-[11px] font-bold text-emerald-700 dark:text-emerald-300">
+                  1) 50 % ({calc.half1Shares} Stk.) @ TP1 {fmtDe(calc.tp1Price)} {currency} (+1,5R) → Stop auf BE
+                </span>
+                {calc.half2Shares > 0 ? (
+                  <span className="font-mono text-[11px] font-bold text-indigo-700 dark:text-indigo-300">
+                    2) 50 % ({calc.half2Shares} Stk.) Runner @ TP2 {fmtDe(calc.targetPrice)} {currency}
+                  </span>
+                ) : null}
+              </>
+            ) : (
+              (() => {
+                const riskUnit = Math.abs(calc.limitEntry - calc.stopPrice);
+                const addTrigger =
+                  direction === "LONG"
+                    ? calc.limitEntry + riskUnit * 0.5
+                    : Math.max(0.01, calc.limitEntry - riskUnit * 0.5);
+                const blendedEntry =
+                  calc.half2Shares > 0
+                    ? (calc.half1Shares * calc.limitEntry + calc.half2Shares * addTrigger) / calc.shares
+                    : calc.limitEntry;
+                return (
+                  <>
+                    <span className="font-mono text-[11px] font-bold text-emerald-700 dark:text-emerald-300">
+                      1) Start 50 % ({calc.half1Shares} Stk.) @ {fmtDe(calc.limitEntry)} {currency}
+                    </span>
+                    {calc.half2Shares > 0 ? (
+                      <span className="font-mono text-[11px] font-bold text-indigo-700 dark:text-indigo-300">
+                        2) Nachkauf erst im Plus (+0,5R) @ {fmtDe(addTrigger)} → Mischkurs {fmtDe(blendedEntry)} {currency}
+                      </span>
+                    ) : null}
+                  </>
+                );
+              })()
+            )}
           </div>
-          <span className="font-mono text-[11px] font-extrabold text-slate-700 dark:text-slate-200">
-            Scale-Out Netto: +{fmtDe(calc.scaleOutNet)} {currency}
-          </span>
+          {plannerMode === "scale_out" ? (
+            <span className="font-mono text-[11px] font-extrabold text-slate-700 dark:text-slate-200">
+              Scale-Out Netto: +{fmtDe(calc.scaleOutNet)} {currency}
+            </span>
+          ) : (
+            <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400">
+              Nie im Verlust verbilligen!
+            </span>
+          )}
         </div>
         {calc.splitFeeWarn ? (
           <div className="mt-1.5 flex items-center gap-1.5 text-[11px] font-semibold text-amber-700 dark:text-amber-300">
             <AlertTriangle size={12} className="shrink-0" />
             <span>
-              PRIME+ Split-Hinweis: Mindestens eine Teil-Order liegt unter 250 € ({fmtDe(calc.half1Vol, 0)} € / {fmtDe(calc.half2Vol, 0)} €) → 0,99 € EIX-Gebühr pro Teilverkauf (Gesamtgebühr {fmtDe(calc.scaleOutFees)} €).
+              PRIME+ Split-Hinweis: Mindestens eine Teil-Order liegt unter 250 € ({fmtDe(calc.half1Vol, 0)} € / {fmtDe(calc.half2Vol, 0)} €) → 0,99 € EIX-Gebühr pro Teil-Order.
             </span>
           </div>
         ) : null}

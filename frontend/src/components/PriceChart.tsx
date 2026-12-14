@@ -152,6 +152,7 @@ const INDICATOR_HELP: Record<string, string> = {
   Volume: "Volumen zeigt die Handelsaktivität. Bewegungen mit hohem Volumen sind belastbarer als dünne Bewegungen.",
   VWAP: "VWAP ist der volumengewichtete Durchschnittspreis. Intraday dient er oft als Referenz, ob Käufer oder Verkäufer die Kontrolle haben.",
   EdgeLevels: "Institutionelle Edge Level: Volume Profile POC (gelb), VAH/VAL (grün/rot) und Options GEX Call/Put Walls.",
+  RS: "Relative Stärke (Aktie vs. SPY/DAX): Steigt die blaue RS-Linie über den Kurs hinaus, schlägt die Aktie den Gesamtmarkt (O'Neil/Minervini Leader-Signal).",
 };
 
 const emptyIndicators = (): IndicatorSeries => ({
@@ -280,6 +281,9 @@ export default function PriceChart({ ticker, onStatsUpdate }: PriceChartProps) {
   const [showBollinger, setShowBollinger] = useState(false);
   const [showVolume, setShowVolume] = useState(true);
   const [showVWAP, setShowVWAP] = useState(false);
+  const [showRS, setShowRS] = useState(false);
+  const [rsPrices, setRsPrices] = useState<Array<number | null>>([]);
+  const [rsAlphaPct, setRsAlphaPct] = useState<number | null>(null);
   const [showEdgeLevels, setShowEdgeLevels] = useState(false);
   const [edgeOverlay, setEdgeOverlay] = useState<{
     poc?: number;
@@ -575,6 +579,69 @@ export default function PriceChart({ ticker, onStatsUpdate }: PriceChartProps) {
     };
   }, [tickerSymbol, period, retryCounter]);
 
+  useEffect(() => {
+    if (!showRS || !tickerSymbol || data.length < 2) {
+      setRsPrices([]);
+      setRsAlphaPct(null);
+      return;
+    }
+    const isDe = tickerSymbol.endsWith(".DE") || tickerSymbol.endsWith(".F");
+    const bench = isDe ? "^GDAXI" : "SPY";
+    if (tickerSymbol === bench) {
+      setRsPrices([]);
+      setRsAlphaPct(0);
+      return;
+    }
+    let active = true;
+    fetchJsonWithRetry<HistoryPayload>(
+      `/api/history/${encodeURIComponent(bench)}?period=${encodeURIComponent(period.apiPeriod)}&interval=${encodeURIComponent(period.interval)}`,
+      {},
+      { retries: 0, timeoutMs: 7000 },
+    )
+      .then((res) => {
+        if (!active || !Array.isArray(res?.items) || res.items.length < 2) return;
+        const benchMap = new Map<string, number>();
+        for (const pt of res.items) {
+          const px = parseChartNumber(pt?.price);
+          if (px !== null && px > 0) {
+            const key = String(pt.full_date || pt.time || "").slice(0, 10);
+            benchMap.set(key, px);
+          }
+        }
+        const firstStock = data[0]?.price || 1;
+        let firstBench: number | null = null;
+        let lastStock = firstStock;
+        let lastBench: number | null = null;
+        const aligned: Array<number | null> = data.map((entry) => {
+          const key = String(entry.full_date || entry.time || "").slice(0, 10);
+          const bPx = benchMap.get(key) ?? lastBench;
+          if (bPx && bPx > 0) {
+            if (firstBench === null) firstBench = bPx;
+            lastBench = bPx;
+            lastStock = entry.price;
+            // Rebased Relative Strength line: Stock/Bench normalized to start price
+            return Number(((entry.price / bPx) / (firstStock / firstBench) * firstStock).toFixed(2));
+          }
+          return null;
+        });
+        setRsPrices(aligned);
+        if (firstBench && lastBench && firstStock > 0) {
+          const stockRet = (lastStock / firstStock - 1) * 100;
+          const benchRet = (lastBench / firstBench - 1) * 100;
+          setRsAlphaPct(Number((stockRet - benchRet).toFixed(2)));
+        }
+      })
+      .catch(() => {
+        if (active) {
+          setRsPrices([]);
+          setRsAlphaPct(null);
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [showRS, tickerSymbol, period, data]);
+
   const chartData = useMemo(() => {
     return data.map((entry, idx) => {
       return {
@@ -588,10 +655,11 @@ export default function PriceChart({ ticker, onStatsUpdate }: PriceChartProps) {
         _bbUpper: indicators.bbUpper[idx],
         _bbLower: indicators.bbLower[idx],
         _vwap: indicators.vwap[idx],
+        _rs: rsPrices[idx] ?? null,
         _volume: entry.volume || 0,
       };
     });
-  }, [data, indicators]);
+  }, [data, indicators, rsPrices]);
 
   // Load saved trader drawings for this ticker
   useEffect(() => {
@@ -1110,6 +1178,16 @@ export default function PriceChart({ ticker, onStatsUpdate }: PriceChartProps) {
     { label: "Bollinger", active: showBollinger, setActive: setShowBollinger, activeTone: "border-slate-500/30 bg-slate-500/10 text-slate-700 dark:border-white/20 dark:text-slate-200", help: INDICATOR_HELP.Bollinger },
     { label: "Volume", active: showVolume, setActive: setShowVolume, activeTone: "border-black/20 bg-black/5 text-slate-800 dark:border-white/20 dark:bg-white/10 dark:text-white", help: INDICATOR_HELP.Volume },
     { label: "VWAP", active: showVWAP, setActive: setShowVWAP, activeTone: "border-cyan-500/30 bg-cyan-500/10 text-cyan-700 dark:border-cyan-500/40 dark:text-cyan-300", help: INDICATOR_HELP.VWAP },
+    {
+      label:
+        rsAlphaPct !== null && showRS
+          ? `RS ${rsAlphaPct >= 0 ? `+${rsAlphaPct.toFixed(1)}%` : `${rsAlphaPct.toFixed(1)}%`}`
+          : "RS vs. Markt",
+      active: showRS,
+      setActive: setShowRS,
+      activeTone: "border-blue-500/40 bg-blue-500/12 text-blue-800 dark:border-blue-400/50 dark:text-blue-300 font-bold",
+      help: INDICATOR_HELP.RS,
+    },
     { label: "Edge", active: showEdgeLevels, setActive: setShowEdgeLevels, activeTone: "border-amber-500/40 bg-amber-500/15 text-amber-900 dark:border-amber-500/50 dark:text-amber-300 font-bold", help: INDICATOR_HELP.EdgeLevels },
   ];
   const activeIndicatorHelp = indicatorToggles.filter((toggle) => toggle.active);
@@ -2046,6 +2124,19 @@ export default function PriceChart({ ticker, onStatsUpdate }: PriceChartProps) {
                   ) : null}
                   {showVWAP ? (
                     <Line type="monotone" dataKey="_vwap" stroke="#0891b2" strokeWidth={1.4} strokeOpacity={0.9} dot={false} />
+                  ) : null}
+                  {showRS ? (
+                    <Line
+                      type="monotone"
+                      dataKey="_rs"
+                      name="RS vs. Markt"
+                      stroke="#2563eb"
+                      strokeWidth={1.8}
+                      strokeDasharray="5 3"
+                      strokeOpacity={0.95}
+                      dot={false}
+                      connectNulls
+                    />
                   ) : null}
                   {chartMode === "candles" ? (
                     <Bar

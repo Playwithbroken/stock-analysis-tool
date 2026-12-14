@@ -236,6 +236,37 @@ class TestTradingUpgradesV2(unittest.TestCase):
             second = asyncio.run(api.receive_tradingview_webhook(ok_req))
             self.assertEqual(second["status"], "duplicate_ignored")
 
+    def test_sunday_weekly_review_and_no_duplicate_routes(self):
+        import re
+        from collections import Counter
+        import api
+
+        # 1. Zero duplicate FastAPI routes in api.py
+        with open("api.py", encoding="utf-8") as f:
+            routes = re.findall(r'@app\.(get|post|put|patch|delete)\(\s*"([^"]+)"', f.read())
+        dups = [k for k, v in Counter(routes).items() if v > 1]
+        self.assertEqual(dups, [])
+
+        # 2. Sunday weekly review message builds cleanly
+        mock_pm = MagicMock()
+        mock_pm.list_paper_trades.return_value = [
+            {
+                "status": "closed",
+                "closed_at": "2026-12-13T15:00:00+00:00",
+                "entry_price": 100.0,
+                "stop_loss": 97.0,
+                "closed_price": 106.0,
+                "quantity": 10,
+                "realized_pnl_value": 60.0,
+                "lessons_learned": "[TAG:PLAN_OK] Sauber ausgeführt",
+            }
+        ]
+        with patch.object(api, "get_portfolio_manager", return_value=mock_pm):
+            msg = api._build_sunday_weekly_review_message()
+        self.assertIn("SONNTAGS-WOCHENREVIEW", msg)
+        self.assertIn("SQN", msg)
+        self.assertIn("Plan eingehalten", msg)
+
 
 if __name__ == "__main__":
     unittest.main()

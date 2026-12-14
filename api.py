@@ -2962,6 +2962,40 @@ async def _trading_session_automation_loop() -> None:
                             # Immediately trigger Paper Learning on the fresh breaking news / earnings release
                             await asyncio.to_thread(_run_scheduled_paper_learning_autopilot, True)
 
+            # F. Sunday 18:00 CET: Honest Weekly Coach Review (SQN, MAE/MFE, Discipline & Top Setups)
+            if weekday == 6 and hour == 18 and 0 <= minute <= 20:
+                pm = get_portfolio_manager()
+                sent_keys = pm.get_sent_signal_event_keys() if hasattr(pm, "get_sent_signal_event_keys") else set()
+                cfg = alert_svc.get_config()
+                auto_tg = _env_enabled("AUTONOMOUS_TELEGRAM_ALERTS_ENABLED", "true")
+                has_tg = bool(auto_tg and cfg.telegram_enabled and cfg.telegram_bot_token and cfg.telegram_chat_id)
+                profile = str(pm.get_app_setting("telegram_alert_profile") or os.getenv("TELEGRAM_ALERT_PROFILE", "smart_digest")).strip().lower()
+                weekly_key = f"sunday_weekly_review:{today_str}"
+                if weekly_key not in sent_keys and weekly_key not in daemon_completed_keys:
+                    async def _build_weekly_msg() -> Optional[str]:
+                        if profile == "silent":
+                            return None
+                        return await asyncio.to_thread(_build_sunday_weekly_review_message)
+
+                    try:
+                        ran_weekly = await _run_deduped_session_daemon_job(
+                            pm=pm,
+                            alert_svc=alert_svc,
+                            cfg=cfg,
+                            event_key=weekly_key,
+                            category="weekly_review",
+                            title="Sonntags-Wochenreview",
+                            subject="Broker Freund: Sonntags-Wochenreview",
+                            sent_keys=sent_keys,
+                            in_memory_completed_keys=daemon_completed_keys,
+                            build_message_coro=_build_weekly_msg,
+                            should_send_tg=(has_tg and profile != "silent"),
+                        )
+                        if ran_weekly:
+                            print(f"Autonomous Sunday weekly review executed for {today_str}")
+                    except Exception as weekly_err:
+                        print(f"Autonomous Sunday weekly review warning: {weekly_err}")
+
         except Exception as daemon_err:
             print(f"Trading session daemon cycle warning: {daemon_err}")
 
@@ -9752,6 +9786,69 @@ async def save_signal_score_settings(payload: Dict[str, Any]):
         return convert_numpy_types({**saved, "audit": audit})
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+
+def _build_sunday_weekly_review_message() -> str:
+    """Build an honest Sunday evening Telegram coach review from closed paper trades & diagnostics."""
+    from src.performance_metrics import build_honest_trade_diagnostics
+
+    pm = get_portfolio_manager()
+    all_trades = pm.list_paper_trades(limit=200) if hasattr(pm, "list_paper_trades") else []
+    closed = [t for t in all_trades if str(t.get("status") or "").lower() == "closed"]
+    cutoff = datetime.now(timezone.utc) - timedelta(days=7)
+    week_trades = []
+    for t in closed:
+        ts_raw = str(t.get("closed_at") or t.get("opened_at") or "").replace("Z", "+00:00")
+        try:
+            dt = datetime.fromisoformat(ts_raw)
+            if dt.tzinfo is None:
+                dt = dt.replace(tzinfo=timezone.utc)
+            if dt >= cutoff:
+                week_trades.append(t)
+        except Exception:
+            continue
+
+    diag = build_honest_trade_diagnostics(closed)
+    week_pnl = sum(float(t.get("realized_pnl_value") or 0.0) for t in week_trades)
+    week_net_after_tax = round(week_pnl * (1.0 - 0.26375), 2) if week_pnl > 0 else round(week_pnl, 2)
+
+    disc_rows = diag.get("discipline_breakdown") or []
+    rule_breaks = [r for r in disc_rows if r.get("tag") not in {"PLAN_OK", "UNTAGGED"}]
+    break_cost = sum(float(r.get("net_pnl_value") or 0.0) for r in rule_breaks)
+    plan_ok_row = next((r for r in disc_rows if r.get("tag") == "PLAN_OK"), None)
+
+    lines = [
+        "📊 <b>BROKER FREUND · SONNTAGS-WOCHENREVIEW</b>",
+        "━━━━━━━━━━━━━━━━━━━━",
+        f"• <b>Letzte 7 Tage:</b> {len(week_trades)} abgeschlossene Trades · Netto (n. 26,375 % Steuer): <b>{week_net_after_tax:+.2f} €</b>",
+        f"• <b>System-Qualität (SQN):</b> <b>{diag['sqn']:.2f}</b> ({diag['sqn_label']})",
+        f"• <b>Ausführung:</b> Ø R {diag['avg_r']:+.2f}R · Ø Verlust {diag['avg_loss_r']:.2f}R · MAE -{diag['avg_mae_r']:.2f}R · MFE +{diag['avg_mfe_r']:.2f}R (Exit-Eff. {diag['exit_efficiency_pct']:.0f} %)",
+    ]
+    if plan_ok_row:
+        lines.append(
+            f"• <b>Plan eingehalten:</b> {plan_ok_row['trades']}T ({plan_ok_row['net_pnl_value']:+.2f} €)"
+        )
+    if rule_breaks:
+        lines.append(
+            f"• <b>Regelbrüche ({sum(r['trades'] for r in rule_breaks)}T):</b> <b>{break_cost:+.2f} €</b> — Disziplin schlägt jeden Indikator!"
+        )
+    if diag.get("slippage_leak_detected"):
+        lines.append(f"⚠️ <b>Leck:</b> {diag['slippage_leak_note']}")
+    lines.append("\n🎯 <b>Fokus Montag:</b> Nur A-Setups (≥ 4/5 Gates), keine Orders vor 09:05 / 15:30 CET!")
+    return "\n".join(lines)
+
+
+@app.post("/api/signals/alerts/weekly-review")
+async def trigger_weekly_review(send_telegram: bool = True):
+    """Build and optionally send the honest Sunday Weekly Review via Telegram."""
+    try:
+        msg = await asyncio.to_thread(_build_sunday_weekly_review_message)
+        sent = False
+        if send_telegram:
+            sent = bool(get_email_alert_service().send_telegram_message(msg))
+        return {"status": "ok", "telegram_sent": sent, "message": msg}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
 
 @app.post("/api/signals/alerts/daily-brief")
 async def send_daily_brief():

@@ -2,7 +2,7 @@ import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useStat
 import worldMapSvgUrl from "../assets/world-map-wikimedia.svg?url";
 import { localizeMarketRegime, normalizeGermanDisplayText } from "../lib/displayText";
 import { Bell, Globe, Layers3, ListFilter, Map as MapIcon, MapPinned, Target, X } from "lucide-react";
-import type { GlobeEventPin, GlobeRegionPin } from "./InteractiveGlobe";
+import type { GlobeCountryBrief, GlobeEventPin, GlobeRegionPin } from "./InteractiveGlobe";
 
 const InteractiveGlobe = lazy(() => import("./InteractiveGlobe"));
 
@@ -1151,6 +1151,12 @@ export default function WorldMarketMap({
       // ignore storage errors
     }
   }, []);
+  const [hovered2dCountry, setHovered2dCountry] = useState<{
+    iso2: string;
+    name: string;
+    x: number;
+    y: number;
+  } | null>(null);
   const [showFocusOverlay, setShowFocusOverlay] = useState(() => {
     try {
       return localStorage.getItem("world_map_focus_dismissed") !== "true";
@@ -1551,6 +1557,40 @@ export default function WorldMarketMap({
     () => buildCountryHighlights(visibleEventLayerSignals.length ? visibleEventLayerSignals : positionedGeoSignals),
     [positionedGeoSignals, visibleEventLayerSignals],
   );
+
+  const countryBriefs = useMemo(() => {
+    const map: Record<string, GlobeCountryBrief> = {};
+    const source = visibleEventLayerSignals.length ? visibleEventLayerSignals : positionedGeoSignals;
+    const iconLabel = (icon: string) => {
+      if (icon === "WAR") return "Konflikt";
+      if (icon === "CB") return "Zentralbank";
+      if (icon === "OIL") return "Energie";
+      if (icon === "VOTE") return "Wahl";
+      if (icon === "NAT") return "Katastrophe";
+      return "Politik / News";
+    };
+    for (const item of source) {
+      const tone = countryToneForEvent(item);
+      const brief: GlobeCountryBrief = {
+        headline: item.title,
+        category: iconLabel(item.markerIcon),
+        tone,
+        detail: item.event_intelligence?.why_now || item.publisher || undefined,
+        assets: compactList(item.event_intelligence?.affected_assets, 4),
+      };
+      for (const id of countryIdsForEvent(item)) {
+        const key = id.toLowerCase();
+        if (!map[key] || COUNTRY_TONE_PRIORITY[tone] > COUNTRY_TONE_PRIORITY[map[key].tone]) {
+          map[key] = brief;
+        }
+      }
+      const regKey = item.regionKey ? `region:${item.regionKey}` : "";
+      if (regKey && (!map[regKey] || COUNTRY_TONE_PRIORITY[tone] > COUNTRY_TONE_PRIORITY[map[regKey].tone])) {
+        map[regKey] = { ...brief, isRegionalFallback: true };
+      }
+    }
+    return map;
+  }, [positionedGeoSignals, visibleEventLayerSignals]);
 
   const activeGeoEvent = useMemo(
     () =>
@@ -2145,6 +2185,7 @@ export default function WorldMarketMap({
                   <InteractiveGlobe
                     selectedRegion={selectedRegion}
                     countryHighlights={countryHighlights}
+                    countryBriefs={countryBriefs}
                     regionPins={globeRegionPins}
                     eventPins={globeEventPins}
                     showRegionPins={showRegionCards}
@@ -2163,11 +2204,88 @@ export default function WorldMarketMap({
                 </Suspense>
               </div>
             ) : (
-              <div className="absolute inset-0 rounded-[1.4rem] opacity-95">
+              <div
+                className="absolute inset-0 rounded-[1.4rem] opacity-95"
+                onMouseMove={(e) => {
+                  const target = e.target as Element | null;
+                  const countryEl = target?.closest?.("g[id], path[id]");
+                  const rawId = countryEl?.getAttribute("id")?.toLowerCase() || "";
+                  if (rawId && /^[a-z]{2}$/.test(rawId)) {
+                    const rect = e.currentTarget.getBoundingClientRect();
+                    let name = rawId.toUpperCase();
+                    if (typeof Intl !== "undefined" && typeof (Intl as any).DisplayNames === "function") {
+                      try {
+                        const dn = new (Intl as any).DisplayNames(["de"], { type: "region" });
+                        const localized = dn.of(rawId.toUpperCase());
+                        if (localized) name = localized;
+                      } catch {
+                        // keep code
+                      }
+                    }
+                    setHovered2dCountry({
+                      iso2: rawId,
+                      name,
+                      x: e.clientX - rect.left,
+                      y: e.clientY - rect.top,
+                    });
+                  } else if (hovered2dCountry) {
+                    setHovered2dCountry(null);
+                  }
+                }}
+                onMouseLeave={() => setHovered2dCountry(null)}
+              >
                 <div className="world-map-glow pointer-events-none absolute inset-0 bg-black/[0.01] dark:bg-white/[0.01]" />
                 <div className="world-map-interactive-layer absolute inset-0" style={mapContentStyle}>
                   <InlineWorldMap highlights={countryHighlights} />
                 </div>
+                {hovered2dCountry ? (() => {
+                  const brief = countryBriefs[hovered2dCountry.iso2];
+                  const openBelow = hovered2dCountry.y < 145;
+                  return (
+                    <div
+                      className={`pointer-events-none absolute z-40 w-72 -translate-x-1/2 rounded-xl border border-slate-700/80 bg-[#0b1220]/95 p-3 text-left text-white shadow-2xl backdrop-blur-md ${
+                        openBelow ? "mt-3" : "-translate-y-full -mt-3"
+                      }`}
+                      style={{
+                        left: Math.max(150, hovered2dCountry.x),
+                        top: openBelow ? hovered2dCountry.y + 8 : Math.max(12, hovered2dCountry.y - 8),
+                      }}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="truncate text-xs font-black text-white">{hovered2dCountry.name}</span>
+                        <span className="shrink-0 rounded-full border border-white/15 bg-white/10 px-2 py-0.5 text-[9px] font-extrabold uppercase tracking-wider text-cyan-300">
+                          {brief ? brief.category : "Ruhig"}
+                        </span>
+                      </div>
+                      {brief ? (
+                        <>
+                          <div className="mt-1.5 line-clamp-3 text-[11px] font-semibold leading-snug text-slate-100">
+                            {brief.headline}
+                          </div>
+                          {brief.detail ? (
+                            <div className="mt-1 line-clamp-2 text-[10px] leading-snug text-slate-400">
+                              {brief.detail}
+                            </div>
+                          ) : null}
+                          {brief.assets && brief.assets.length > 0 ? (
+                            <div className="mt-2 flex flex-wrap items-center gap-1">
+                              <span className="text-[9px] font-bold uppercase tracking-wider text-slate-400">Fokus:</span>
+                              {brief.assets.slice(0, 4).map((asset) => (
+                                <span key={asset} className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-[9px] font-bold text-cyan-300">
+                                  {asset}
+                                </span>
+                              ))}
+                            </div>
+                          ) : null}
+                        </>
+                      ) : (
+                        <div className="mt-1 text-[11px] text-slate-400">
+                          Keine akute Krisen- oder Marktmeldung für dieses Land im aktuellen Feed.
+                        </div>
+                      )}
+                    </div>
+                  );
+                })() : null}
               </div>
             )}
 

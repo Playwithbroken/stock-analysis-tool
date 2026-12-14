@@ -27,9 +27,19 @@ export interface GlobeEventPin {
   active: boolean;
 }
 
+export interface GlobeCountryBrief {
+  headline: string;
+  category: string;
+  tone: GlobeTone;
+  detail?: string;
+  assets?: string[];
+  isRegionalFallback?: boolean;
+}
+
 interface InteractiveGlobeProps {
   selectedRegion: string;
   countryHighlights: Map<string, GlobeTone> | Record<string, GlobeTone>;
+  countryBriefs?: Record<string, GlobeCountryBrief>;
   regionPins: GlobeRegionPin[];
   eventPins: GlobeEventPin[];
   showRegionPins?: boolean;
@@ -51,6 +61,17 @@ const ISO2_TO_NUMERIC: Record<string, string> = {
   au: "036", nz: "554", sg: "702", th: "764", vn: "704", my: "458", ph: "608",
   sa: "682", ae: "784", il: "376", ir: "364", iq: "368", qa: "634", kw: "414",
   eg: "818", za: "710", ng: "566", ma: "504",
+};
+
+const NUMERIC_TO_ISO2: Record<string, string> = Object.fromEntries(
+  Object.entries(ISO2_TO_NUMERIC).map(([iso, num]) => [num, iso]),
+);
+
+const REGION_DISPLAY_DE: Record<string, string> = {
+  USA: "USA / Nordamerika",
+  Europe: "Europa",
+  Asia: "Asien-Pazifik",
+  "Middle East": "Naher Osten",
 };
 
 // Region focus camera targets: [lon, lat] (rotation is [-lon, -lat])
@@ -177,6 +198,7 @@ function isPointVisible(lonLat: [number, number], rotation: [number, number, num
 export default function InteractiveGlobe({
   selectedRegion,
   countryHighlights,
+  countryBriefs = {},
   regionPins,
   eventPins,
   showRegionPins = true,
@@ -194,7 +216,14 @@ export default function InteractiveGlobe({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [size, setSize] = useState<{ width: number; height: number }>({ width: 720, height: 420 });
   const [autoRotate, setAutoRotate] = useState<boolean>(true);
-  const [hoveredCountry, setHoveredCountry] = useState<{ name: string; x: number; y: number } | null>(null);
+  const [hoveredCountry, setHoveredCountry] = useState<{
+    id: string;
+    iso2?: string;
+    region?: string;
+    name: string;
+    x: number;
+    y: number;
+  } | null>(null);
   const [projectedPins, setProjectedPins] = useState<{
     regions: Array<GlobeRegionPin & { x: number; y: number }>;
     events: Array<GlobeEventPin & { x: number; y: number }>;
@@ -563,7 +592,19 @@ export default function InteractiveGlobe({
     if (hit) {
       const cid = String(hit.id ?? "").padStart(3, "0");
       hoveredIdRef.current = cid;
-      setHoveredCountry({ name: hit.properties?.name || "Region", x, y });
+      const iso2 = NUMERIC_TO_ISO2[cid];
+      const region = NUMERIC_TO_REGION[cid];
+      let displayName = hit.properties?.name || "Region";
+      if (iso2 && typeof Intl !== "undefined" && typeof (Intl as any).DisplayNames === "function") {
+        try {
+          const dn = new (Intl as any).DisplayNames(["de"], { type: "region" });
+          const localized = dn.of(iso2.toUpperCase());
+          if (localized) displayName = localized;
+        } catch {
+          // keep fallback name
+        }
+      }
+      setHoveredCountry({ id: cid, iso2, region, name: displayName, x, y });
     } else {
       hoveredIdRef.current = null;
       setHoveredCountry(null);
@@ -642,15 +683,85 @@ export default function InteractiveGlobe({
         {autoRotate ? "Rotation: An" : "Rotation: Aus"}
       </button>
 
-      {/* Country hover tooltip */}
-      {hoveredCountry && !draggingRef.current.active ? (
-        <div
-          className="pointer-events-none absolute z-30 -translate-x-1/2 -translate-y-full rounded-lg border border-black/10 bg-white/95 px-2.5 py-1 text-[11px] font-bold text-slate-900 shadow-md dark:border-white/15 dark:bg-[#0e1522]/95 dark:text-white"
-          style={{ left: hoveredCountry.x, top: Math.max(28, hoveredCountry.y - 10) }}
-        >
-          {hoveredCountry.name}
-        </div>
-      ) : null}
+      {/* Country hover tooltip with live problem / news preview */}
+      {hoveredCountry && !draggingRef.current.active ? (() => {
+        const directBrief = hoveredCountry.iso2 ? countryBriefs[hoveredCountry.iso2] : undefined;
+        const regionBrief = !directBrief && hoveredCountry.region ? countryBriefs[`region:${hoveredCountry.region}`] : undefined;
+        const brief = directBrief || regionBrief;
+        const clampedLeft = Math.max(150, Math.min(size.width - 150, hoveredCountry.x));
+        const openBelow = hoveredCountry.y < 145;
+        const badgeTone =
+          brief?.tone === "red"
+            ? "bg-rose-500/20 text-rose-300 border-rose-500/35"
+            : brief?.tone === "amber"
+              ? "bg-amber-500/20 text-amber-300 border-amber-500/35"
+              : brief?.tone === "blue"
+                ? "bg-sky-500/20 text-sky-300 border-sky-500/35"
+                : brief?.tone === "green"
+                  ? "bg-emerald-500/20 text-emerald-300 border-emerald-500/35"
+                  : "bg-slate-500/20 text-slate-300 border-slate-500/35";
+
+        return (
+          <div
+            className={`pointer-events-none absolute z-40 w-72 -translate-x-1/2 rounded-xl border border-slate-700/80 bg-[#0b1220]/95 p-3 text-left text-white shadow-2xl backdrop-blur-md ${
+              openBelow ? "mt-3" : "-translate-y-full -mt-3"
+            }`}
+            style={{
+              left: clampedLeft,
+              top: openBelow ? hoveredCountry.y + 8 : Math.max(12, hoveredCountry.y - 8),
+            }}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="truncate text-xs font-black text-white">
+                {hoveredCountry.name}
+              </span>
+              {brief ? (
+                <span className={`shrink-0 rounded-full border px-2 py-0.5 text-[9px] font-extrabold uppercase tracking-wider ${badgeTone}`}>
+                  {brief.category}
+                </span>
+              ) : (
+                <span className="shrink-0 rounded-full border border-emerald-500/30 bg-emerald-500/15 px-2 py-0.5 text-[9px] font-extrabold uppercase tracking-wider text-emerald-300">
+                  Ruhig
+                </span>
+              )}
+            </div>
+            {brief ? (
+              <>
+                {brief.isRegionalFallback && hoveredCountry.region ? (
+                  <div className="mt-1 text-[9px] font-bold uppercase tracking-wider text-slate-400">
+                    Region {REGION_DISPLAY_DE[hoveredCountry.region] || hoveredCountry.region}
+                  </div>
+                ) : null}
+                <div className="mt-1.5 line-clamp-3 text-[11px] font-semibold leading-snug text-slate-100">
+                  {brief.headline}
+                </div>
+                {brief.detail ? (
+                  <div className="mt-1 line-clamp-2 text-[10px] leading-snug text-slate-400">
+                    {brief.detail}
+                  </div>
+                ) : null}
+                {brief.assets && brief.assets.length > 0 ? (
+                  <div className="mt-2 flex flex-wrap items-center gap-1">
+                    <span className="text-[9px] font-bold uppercase tracking-wider text-slate-400">Fokus:</span>
+                    {brief.assets.slice(0, 4).map((asset) => (
+                      <span
+                        key={asset}
+                        className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-[9px] font-bold text-cyan-300"
+                      >
+                        {asset}
+                      </span>
+                    ))}
+                  </div>
+                ) : null}
+              </>
+            ) : (
+              <div className="mt-1 text-[11px] text-slate-400">
+                Keine akute Krisen- oder Marktmeldung für dieses Land im aktuellen Feed.
+              </div>
+            )}
+          </div>
+        );
+      })() : null}
 
       {/* Projected 3D Region Pins */}
       {projectedPins.regions.map((pin) => (

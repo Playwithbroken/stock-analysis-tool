@@ -7,6 +7,7 @@ import AdminHealthPanel from "./components/AdminHealthPanel";
 import ProviderStatePanel, { useSlowProviderState } from "./components/ProviderStatePanel";
 import { TopLongShortRadar } from "./components/TopLongShortRadar";
 import AlarmCenterModal from "./components/AlarmCenterModal";
+import AbbreviationHoverHelper from "./components/AbbreviationHoverHelper";
 import { usePortfolios } from "./hooks/usePortfolios";
 import type { Holding, Portfolio } from "./hooks/usePortfolios";
 import { CurrencyProvider, useCurrency } from "./context/CurrencyContext";
@@ -556,6 +557,13 @@ function AppContent() {
       return "pro";
     }
   });
+  const [abbrHoverEnabled, setAbbrHoverEnabled] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem("brokerfreund:abbrHover") !== "0";
+    } catch {
+      return true;
+    }
+  });
   useEffect(() => {
     try {
       localStorage.setItem("brokerfreund:uiMode", uiMode);
@@ -563,6 +571,13 @@ function AppContent() {
       // ignore storage errors
     }
   }, [uiMode]);
+  useEffect(() => {
+    try {
+      localStorage.setItem("brokerfreund:abbrHover", abbrHoverEnabled ? "1" : "0");
+    } catch {
+      // ignore storage errors
+    }
+  }, [abbrHoverEnabled]);
   const [analysis, setAnalysis] = useState<AnalysisData | null>(() => {
     const saved = localStorage.getItem("lastAnalysis");
     return saved ? JSON.parse(saved) : null;
@@ -1867,6 +1882,19 @@ function AppContent() {
                 <button
                   type="button"
                   onClick={() => {
+                    setAbbrHoverEnabled((prev) => !prev);
+                    setIsHeaderMenuOpen(false);
+                  }}
+                  className="flex w-full items-center justify-between gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-semibold text-slate-800 hover:bg-black/5 dark:text-slate-100 dark:hover:bg-white/10"
+                >
+                  <span>Abkürzungen bei Hover</span>
+                  <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${abbrHoverEnabled ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400" : "bg-slate-500/15 text-slate-500"}`}>
+                    {abbrHoverEnabled ? "An" : "Aus"}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
                     setIsHeaderMenuOpen(false);
                     handleInstallApp();
                   }}
@@ -2020,6 +2048,26 @@ function AppContent() {
                     Profi
                   </button>
                 </div>
+
+                {/* Abkürzungs-Erklärung per Hover Toggle (A-Z) */}
+                <button
+                  type="button"
+                  onClick={() => setAbbrHoverEnabled((prev) => !prev)}
+                  aria-pressed={abbrHoverEnabled}
+                  aria-label="Abkürzungen beim Hovern erklären an/aus"
+                  title={
+                    abbrHoverEnabled
+                      ? "Abkürzungs-Erklärung beim Hovern: AN (klicken zum Ausschalten)"
+                      : "Abkürzungs-Erklärung beim Hovern: AUS (klicken zum Einschalten)"
+                  }
+                  className={`inline-flex h-8 items-center justify-center rounded-[0.85rem] border px-2 text-[10px] font-extrabold tracking-tight transition-all ${
+                    abbrHoverEnabled
+                      ? "border-blue-500/35 bg-blue-500/12 text-blue-600 dark:border-blue-400/35 dark:bg-blue-500/15 dark:text-blue-300"
+                      : "border-[var(--line-subtle)] bg-[var(--bg-elevated)] text-slate-400 hover:text-slate-700 dark:hover:text-white"
+                  }`}
+                >
+                  A-Z
+                </button>
 
                 {/* USD / EUR Toggle */}
                 <div className="flex h-8 items-center rounded-[0.85rem] bg-[var(--bg-elevated)] p-0.5 ring-1 ring-[var(--line-subtle)]">
@@ -2915,6 +2963,7 @@ function AppContent() {
           }}
         />
       </Suspense>
+      <AbbreviationHoverHelper enabled={abbrHoverEnabled} />
       <AlarmCenterModal
         isOpen={isAlarmCenterOpen}
         onClose={() => setIsAlarmCenterOpen(false)}

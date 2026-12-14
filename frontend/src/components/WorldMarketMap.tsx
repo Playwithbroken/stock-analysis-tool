@@ -1161,6 +1161,23 @@ export default function WorldMarketMap({
       // ignore storage errors
     }
   }, []);
+  const [map2dPinMode, setMap2dPinMode] = useState<"clean" | "cluster" | "dots">(() => {
+    try {
+      const saved = localStorage.getItem("world_map_2d_pin_mode");
+      if (saved === "clean" || saved === "cluster" || saved === "dots") return saved;
+      return "cluster";
+    } catch {
+      return "cluster";
+    }
+  });
+  const handleChange2dPinMode = useCallback((mode: "clean" | "cluster" | "dots") => {
+    setMap2dPinMode(mode);
+    try {
+      localStorage.setItem("world_map_2d_pin_mode", mode);
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
   const [hovered2dCountry, setHovered2dCountry] = useState<{
     iso2: string;
     name: string;
@@ -1590,6 +1607,51 @@ export default function WorldMarketMap({
     () => buildCountryHighlights(visibleEventLayerSignals.length ? visibleEventLayerSignals : positionedGeoSignals),
     [positionedGeoSignals, visibleEventLayerSignals],
   );
+
+  const clustered2dSignals = useMemo(() => {
+    const parsePct = (val?: string | number) => {
+      if (typeof val === "number") return val;
+      const n = parseFloat(String(val || "50"));
+      return Number.isFinite(n) ? n : 50;
+    };
+    // When zoomed in > 1.6x, shrink cluster radius so hotspots automatically split open
+    const radius = mapView.zoom >= 1.6 ? 3.2 : 9.5;
+    const clusters: Array<{
+      id: string;
+      left: number;
+      top: number;
+      tone: CountryTone;
+      pulse: boolean;
+      items: Array<{ item: GeoEvent; index: number }>;
+    }> = [];
+
+    positionedGeoSignals.forEach((item, index) => {
+      const x = parsePct((item.adjustedStyle as any)?.left);
+      const y = parsePct((item.adjustedStyle as any)?.top);
+      const tone = countryToneForEvent(item);
+      const existing = clusters.find((c) => Math.hypot(c.left - x, c.top - y) <= radius);
+      if (existing) {
+        const count = existing.items.length;
+        existing.left = (existing.left * count + x) / (count + 1);
+        existing.top = (existing.top * count + y) / (count + 1);
+        existing.items.push({ item, index });
+        if (COUNTRY_TONE_PRIORITY[tone] > COUNTRY_TONE_PRIORITY[existing.tone]) {
+          existing.tone = tone;
+        }
+        if (item.pulse) existing.pulse = true;
+      } else {
+        clusters.push({
+          id: `cluster-${index}-${item.geoKey || item.title.slice(0, 12)}`,
+          left: x,
+          top: y,
+          tone,
+          pulse: Boolean(item.pulse),
+          items: [{ item, index }],
+        });
+      }
+    });
+    return clusters;
+  }, [positionedGeoSignals, mapView.zoom]);
 
   const countryBriefs = useMemo(() => {
     const map: Record<string, GlobeCountryBrief> = {};
@@ -2064,34 +2126,46 @@ export default function WorldMarketMap({
             <div className="world-map-glow pointer-events-none absolute inset-0 bg-black/[0.01] dark:bg-white/[0.01]" />
             <div className="world-map-interactive-layer absolute inset-0" style={mapContentStyle}>
               <InlineWorldMap highlights={countryHighlights} />
-              {showEventLayer && positionedGeoSignals.slice(0, 12).map((item, index) => (
-                <button
-                  key={item.geoKey || `${item.title}-${index}`}
-                  type="button"
-                  onPointerDown={(event) => event.stopPropagation()}
-                  onClick={() => {
-                    setPinnedEventIndex(index);
-                    setImpactDrawerOpen(true);
-                  }}
-                  className={`absolute z-10 -translate-x-1/2 -translate-y-1/2 rounded-full border px-2 py-1.5 text-[10px] font-extrabold uppercase tracking-[0.12em] shadow-[0_12px_28px_rgba(15,23,42,0.18)] ${markerClass(
-                    item.markerTone,
-                  )} ${pinnedEventIndex === index ? "ring-2 ring-white/90" : ""}`}
-                  style={item.adjustedStyle}
-                  aria-label={`${item.title} öffnen`}
-                >
-                  {item.pulse ? (
-                    <span
-                      className={`absolute inset-0 rounded-full opacity-25 blur-sm ${markerAccentClass(
-                        item.markerTone,
-                      )} animate-ping`}
-                    />
-                  ) : null}
-                  <span className="relative inline-flex items-center gap-1">
-                    <span className={`h-2 w-2 rounded-full ${markerAccentClass(item.markerTone)}`} />
-                    {item.markerIcon}
-                  </span>
-                </button>
-              ))}
+              {showEventLayer && map2dPinMode !== "clean" && (
+                map2dPinMode === "cluster"
+                  ? clustered2dSignals.map((cluster) => {
+                      const lead = cluster.items[0];
+                      const count = cluster.items.length;
+                      return (
+                        <button
+                          key={`mob-${cluster.id}`}
+                          type="button"
+                          onPointerDown={(event) => event.stopPropagation()}
+                          onClick={() => {
+                            setPinnedEventIndex(lead.index);
+                            setImpactDrawerOpen(true);
+                          }}
+                          className={`absolute z-10 flex h-7 min-w-7 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border px-1.5 text-[10px] font-black shadow-lg ${markerClass(cluster.tone)}`}
+                          style={{ left: `${cluster.left}%`, top: `${cluster.top}%` }}
+                          aria-label={`${count} Meldungen öffnen`}
+                        >
+                          <span className={`mr-1 h-1.5 w-1.5 rounded-full ${markerAccentClass(cluster.tone)}`} />
+                          {count}
+                        </button>
+                      );
+                    })
+                  : positionedGeoSignals.slice(0, 16).map((item, index) => (
+                      <button
+                        key={`mob-dot-${item.geoKey || `${item.title}-${index}`}`}
+                        type="button"
+                        onPointerDown={(event) => event.stopPropagation()}
+                        onClick={() => {
+                          setPinnedEventIndex(index);
+                          setImpactDrawerOpen(true);
+                        }}
+                        className="absolute z-10 flex h-5 w-5 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full"
+                        style={item.adjustedStyle}
+                        aria-label={`${item.title} öffnen`}
+                      >
+                        <span className={`h-2.5 w-2.5 rounded-full ring-2 ring-white/90 shadow ${markerAccentClass(item.markerTone)}`} />
+                      </button>
+                    ))
+              )}
             </div>
             <div className="world-map-zoom-controls absolute right-2 top-2 z-30 flex gap-1 rounded-full border border-black/8 dark:border-white/10 bg-white/90 dark:bg-[#1d1d1f]/90 p-1 shadow-[0_10px_24px_rgba(15,23,42,0.1)]">
               {[
@@ -2562,90 +2636,139 @@ export default function WorldMarketMap({
             ) : null}
 
             {mapViewMode === "2d" ? (
-            <div className="world-map-interactive-layer pointer-events-none absolute inset-0" style={mapContentStyle}>
-            {showEventLayer && positionedGeoSignals.map((item, index) => (
-              <button
-                key={item.geoKey || `${item.title}-${index}`}
-                type="button"
+              <div
+                className="absolute left-1/2 top-4 z-30 flex -translate-x-1/2 items-center gap-0.5 rounded-full border border-black/10 bg-white/92 p-1 shadow-md backdrop-blur-md dark:border-white/15 dark:bg-[#141820]/92"
                 onPointerDown={(event) => event.stopPropagation()}
-                className={`pointer-events-auto absolute z-10 group transition-opacity ${
-                  isRegionFocusMatch(activeRegion?.label, item) &&
-                  (!selectedGeoPlace || item.geoPlace === selectedGeoPlace)
-                    ? "opacity-100"
-                    : "opacity-25 hover:opacity-70"
-                }`}
-                style={item.adjustedStyle}
-                title={item.title}
-                aria-label={`${item.title} öffnen`}
-                onMouseEnter={() => setHoveredEventIndex(index)}
-                onMouseLeave={() => setHoveredEventIndex(null)}
-                onFocus={() => setHoveredEventIndex(index)}
-                onBlur={() => setHoveredEventIndex(null)}
-                onClick={() => {
-                  setPinnedEventIndex(index);
-                  setImpactDrawerOpen(true);
-                }}
+                role="group"
+                aria-label="2D-Kartenpins wählen"
               >
-                <div className="relative">
-                  {item.pulse && (
-                    <div className={`absolute inset-0 rounded-full opacity-25 blur-sm ${markerAccentClass(item.markerTone)} animate-ping`} />
-                  )}
-                  <div
-                    className={`relative flex items-center gap-1.5 rounded-full border px-2.5 py-1.5 text-[10px] font-extrabold uppercase tracking-[0.16em] shadow-[0_12px_28px_rgba(15,23,42,0.16)] ${markerClass(item.markerTone)} ${pinnedEventIndex === index ? "ring-2 ring-white/90" : ""} ${
-                      isRegionFocusMatch(activeRegion?.label, item) ? "scale-100" : "scale-[0.94]"
+                {([
+                  { id: "clean", label: "Clean" },
+                  { id: "cluster", label: "Cluster" },
+                  { id: "dots", label: "Punkte" },
+                ] as const).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => handleChange2dPinMode(opt.id)}
+                    aria-pressed={map2dPinMode === opt.id}
+                    className={`rounded-full px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-[0.1em] transition-all ${
+                      map2dPinMode === opt.id
+                        ? "bg-slate-900 text-white shadow-xs dark:bg-white dark:text-slate-950"
+                        : "text-slate-600 hover:text-slate-950 dark:text-slate-300 dark:hover:text-white"
                     }`}
                   >
-                    <span className={`h-2 w-2 rounded-full ${markerAccentClass(item.markerTone)}`} />
-                    <span>{item.markerIcon}</span>
-                  </div>
-                  <div className="pointer-events-none absolute left-1/2 top-full z-10 mt-2 hidden w-72 -translate-x-1/2 rounded-[1rem] border border-black/8 dark:border-white/10 bg-white/96 dark:bg-[#1d1d1f]/96 p-3 text-left opacity-0 shadow-[0_16px_34px_rgba(15,23,42,0.14)] dark:shadow-[0_16px_34px_rgba(0,0,0,0.5)] transition-all duration-150 group-hover:opacity-100 group-focus-within:opacity-100 md:block">
-                    <div className="flex items-center justify-between gap-3">
-                      <div className="text-[10px] font-extrabold uppercase tracking-[0.16em] text-slate-500 dark:text-neutral-400">
-                        {item.geoPlace && item.geoPlace !== item.regionKey
-                          ? `${item.region || "Global"} | ${item.geoPlace}`
-                          : item.geoZone && item.geoZone !== item.regionKey
-                            ? `${item.region || "Global"} | ${item.geoZone}`
-                            : item.region || "Global"}
-                      </div>
-                      <div className={`rounded-full px-2 py-1 text-[9px] font-extrabold uppercase tracking-[0.16em] ${markerClass(item.markerTone)}`}>
-                        {item.impact || "macro"}
-                      </div>
-                    </div>
-                    <div className="mt-2 text-sm font-bold leading-5 text-slate-900 dark:text-white">{item.title}</div>
-                    {item.publisher ? (
-                      <div className="mt-2 text-[11px] text-slate-500 dark:text-neutral-400">{item.publisher}</div>
-                    ) : null}
-                    {item.event_intelligence ? (
-                      <div className="mt-3 space-y-2 text-[11px] text-slate-600 dark:text-neutral-300">
-                        <div className="flex flex-wrap gap-2">
-                          <span className="rounded-full border border-black/8 dark:border-white/10 bg-white dark:bg-white/10 px-2 py-1 text-[9px] font-extrabold uppercase tracking-[0.14em] text-slate-500 dark:text-neutral-300">
-                            impact {item.event_intelligence.impact_score}
-                          </span>
-                          <span className="rounded-full border border-black/8 dark:border-white/10 bg-white dark:bg-white/10 px-2 py-1 text-[9px] font-extrabold uppercase tracking-[0.14em] text-slate-500 dark:text-neutral-300">
-                            confidence {item.event_intelligence.confidence_score}
-                          </span>
-                          {item.event_intelligence.action ? (
-                            <span className="rounded-full border border-black/8 dark:border-white/10 bg-[var(--accent-soft)] px-2 py-1 text-[9px] font-extrabold uppercase tracking-[0.14em] text-[var(--accent)]">
-                              {item.event_intelligence.action}
-                            </span>
-                          ) : null}
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            ) : null}
+
+            {mapViewMode === "2d" && map2dPinMode !== "clean" ? (
+            <div className="world-map-interactive-layer pointer-events-none absolute inset-0" style={mapContentStyle}>
+            {showEventLayer && map2dPinMode === "cluster"
+              ? clustered2dSignals.map((cluster) => {
+                  const lead = cluster.items[0];
+                  const count = cluster.items.length;
+                  const regionName = lead.item.geoPlace || lead.item.region || "Hotspot";
+                  return (
+                    <button
+                      key={cluster.id}
+                      type="button"
+                      onPointerDown={(event) => event.stopPropagation()}
+                      className="pointer-events-auto absolute z-10 -translate-x-1/2 -translate-y-1/2 group"
+                      style={{ left: `${cluster.left}%`, top: `${cluster.top}%` }}
+                      aria-label={`${regionName}: ${count} Meldungen öffnen`}
+                      onMouseEnter={() => setHoveredEventIndex(lead.index)}
+                      onMouseLeave={() => setHoveredEventIndex(null)}
+                      onClick={() => {
+                        setPinnedEventIndex(lead.index);
+                        setImpactDrawerOpen(true);
+                      }}
+                    >
+                      <div className="relative">
+                        {cluster.pulse ? (
+                          <div className={`absolute inset-0 rounded-full opacity-25 blur-sm ${markerAccentClass(cluster.tone)} animate-ping`} />
+                        ) : null}
+                        <div
+                          className={`relative flex h-8 min-w-8 items-center justify-center gap-1 rounded-full border px-2 font-mono text-[11px] font-black shadow-[0_10px_24px_rgba(15,23,42,0.22)] transition-transform group-hover:scale-110 ${markerClass(cluster.tone)}`}
+                        >
+                          <span className={`h-2 w-2 rounded-full ${markerAccentClass(cluster.tone)}`} />
+                          <span>{count > 1 ? count : lead.item.markerIcon}</span>
                         </div>
-                        {item.event_intelligence.why_now ? (
-                          <div className="line-clamp-3 text-[11px] leading-5 text-slate-600 dark:text-neutral-300">
+                        <div className="pointer-events-none absolute left-1/2 top-full z-40 mt-2 hidden w-72 -translate-x-1/2 rounded-xl border border-slate-700/80 bg-[#0b1220]/95 p-3 text-left text-white opacity-0 shadow-2xl backdrop-blur-md transition-opacity duration-150 group-hover:opacity-100 md:block">
+                          <div className="flex items-center justify-between gap-2 text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
+                            <span className="truncate">{regionName}</span>
+                            <span className="rounded-full bg-white/10 px-2 py-0.5 text-cyan-300">
+                              {count} {count === 1 ? "Meldung" : "Meldungen"}
+                            </span>
+                          </div>
+                          <div className="mt-2 space-y-1.5">
+                            {cluster.items.slice(0, 3).map(({ item: ev, index: evIdx }) => (
+                              <div key={ev.geoKey || `${ev.title}-${evIdx}`} className="border-t border-white/10 pt-1.5 first:border-t-0 first:pt-0">
+                                <div className="line-clamp-2 text-[11px] font-semibold leading-snug text-slate-100">
+                                  {ev.title}
+                                </div>
+                              </div>
+                            ))}
+                            {count > 3 ? (
+                              <div className="text-[10px] font-bold text-blue-300">
+                                +{count - 3} weitere (klicken für Details)
+                              </div>
+                            ) : null}
+                          </div>
+                        </div>
+                      </div>
+                    </button>
+                  );
+                })
+              : showEventLayer && positionedGeoSignals.map((item, index) => (
+                  <button
+                    key={item.geoKey || `${item.title}-${index}`}
+                    type="button"
+                    onPointerDown={(event) => event.stopPropagation()}
+                    className={`pointer-events-auto absolute z-10 -translate-x-1/2 -translate-y-1/2 group transition-opacity ${
+                      isRegionFocusMatch(activeRegion?.label, item) &&
+                      (!selectedGeoPlace || item.geoPlace === selectedGeoPlace)
+                        ? "opacity-100"
+                        : "opacity-35 hover:opacity-90"
+                    }`}
+                    style={item.adjustedStyle}
+                    title={item.title}
+                    aria-label={`${item.title} öffnen`}
+                    onMouseEnter={() => setHoveredEventIndex(index)}
+                    onMouseLeave={() => setHoveredEventIndex(null)}
+                    onFocus={() => setHoveredEventIndex(index)}
+                    onBlur={() => setHoveredEventIndex(null)}
+                    onClick={() => {
+                      setPinnedEventIndex(index);
+                      setImpactDrawerOpen(true);
+                    }}
+                  >
+                    <div className="relative flex h-5 w-5 items-center justify-center">
+                      {item.pulse ? (
+                        <span className={`absolute h-3.5 w-3.5 rounded-full opacity-40 ${markerAccentClass(item.markerTone)} animate-ping`} />
+                      ) : null}
+                      <span
+                        className={`relative h-2.5 w-2.5 rounded-full ring-2 ring-white/90 shadow-md transition-transform group-hover:scale-125 dark:ring-slate-900 ${markerAccentClass(item.markerTone)}`}
+                      />
+                      <div className="pointer-events-none absolute left-1/2 top-full z-40 mt-2 hidden w-72 -translate-x-1/2 rounded-xl border border-slate-700/80 bg-[#0b1220]/95 p-3 text-left text-white opacity-0 shadow-2xl backdrop-blur-md transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100 md:block">
+                        <div className="flex items-center justify-between gap-2 text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
+                          <span className="truncate">{item.geoPlace || item.region || "Global"}</span>
+                          <span className={`rounded-full px-2 py-0.5 text-[9px] ${markerClass(item.markerTone)}`}>
+                            {item.markerIcon}
+                          </span>
+                        </div>
+                        <div className="mt-1.5 line-clamp-3 text-xs font-bold leading-snug text-slate-100">{item.title}</div>
+                        {item.event_intelligence?.why_now ? (
+                          <div className="mt-1 line-clamp-2 text-[10px] text-slate-400">
                             {item.event_intelligence.why_now}
                           </div>
                         ) : null}
-                        {item.event_intelligence.affected_assets?.length ? (
-                          <div className="line-clamp-2 text-[10px] leading-5 text-slate-500 dark:text-neutral-400">
-                            Assets: {item.event_intelligence.affected_assets.join(" | ")}
-                          </div>
-                        ) : null}
                       </div>
-                    ) : null}
-                  </div>
-                </div>
-              </button>
-            ))}
+                    </div>
+                  </button>
+                ))}
             </div>
             ) : null}
 

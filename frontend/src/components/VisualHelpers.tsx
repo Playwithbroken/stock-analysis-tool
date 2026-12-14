@@ -97,12 +97,14 @@ export function InfoTooltip({
   title,
   text,
   rule,
+  placement = "top",
   className = "",
 }: {
   term?: GlossaryTerm;
   title?: string;
   text?: string;
   rule?: string;
+  placement?: "top" | "bottom";
   className?: string;
 }) {
   const [open, setOpen] = useState(false);
@@ -147,7 +149,9 @@ export function InfoTooltip({
         <span
           role="tooltip"
           onClick={(e) => e.stopPropagation()}
-          className="absolute bottom-full left-1/2 z-[120] mb-2 w-64 -translate-x-1/2 rounded-xl border border-slate-700/80 bg-slate-950/95 p-3 text-left text-[11px] font-normal normal-case tracking-normal text-slate-100 shadow-2xl backdrop-blur-md"
+          className={`absolute left-1/2 z-[120] w-64 -translate-x-1/2 rounded-xl border border-slate-700/80 bg-slate-950/95 p-3 text-left text-[11px] font-normal normal-case tracking-normal text-slate-100 shadow-2xl backdrop-blur-md ${
+            placement === "bottom" ? "top-full mt-2" : "bottom-full mb-2"
+          }`}
         >
           {resolvedTitle ? (
             <span className="block text-[11px] font-bold text-white">{resolvedTitle}</span>

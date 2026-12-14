@@ -673,7 +673,7 @@ export default function ETFWorldComparator({
                 <tr>
                   <td className="p-3 font-bold text-slate-600 dark:text-slate-300">
                     Kosten (TER p.a.)
-                    <InfoTooltip term="TER" />
+                    <InfoTooltip term="TER" placement="bottom" />
                   </td>
                   {comparedEtfs.map((etf) => (
                     <td key={etf.ticker} className="p-3 font-mono font-black">
@@ -693,7 +693,7 @@ export default function ETFWorldComparator({
                 <tr>
                   <td className="p-3 font-bold text-slate-600 dark:text-slate-300">
                     Tracking-Differenz (TD)
-                    <InfoTooltip term="TD" />
+                    <InfoTooltip term="TD" placement="bottom" />
                   </td>
                   {comparedEtfs.map((etf) => (
                     <td key={etf.ticker} className="p-3 font-mono font-bold">

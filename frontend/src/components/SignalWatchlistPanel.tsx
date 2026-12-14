@@ -1495,9 +1495,19 @@ export default function SignalWatchlistPanel({
                         3. Relative Stärke (vs SPY)
                       </div>
                       <div className="mt-1 text-xs font-black text-slate-900">
-                        {radarData.check?.relative_strength?.bias === "OUTPERFORMER"
-                          ? `Outperformer (+${radarData.check?.relative_strength?.mansfield_rs?.toFixed(1)}%)`
-                          : `Underperformer (${radarData.check?.relative_strength?.mansfield_rs?.toFixed(1)}%)`}
+                        {(() => {
+                          const rsVal = Number(radarData.check?.relative_strength?.mansfield_rs);
+                          const hasRs = Number.isFinite(rsVal);
+                          const bias = radarData.check?.relative_strength?.bias;
+                          if (!hasRs) return "Keine RS-Daten verfügbar";
+                          if (bias === "OUTPERFORMER") {
+                            return `Outperformer (${rsVal >= 0 ? "+" : ""}${rsVal.toFixed(1)}%)`;
+                          }
+                          if (bias === "NEUTRAL") {
+                            return `Neutral (${rsVal >= 0 ? "+" : ""}${rsVal.toFixed(1)}%)`;
+                          }
+                          return `Underperformer (${rsVal.toFixed(1)}%)`;
+                        })()}
                       </div>
                     </div>
 
@@ -1508,13 +1518,23 @@ export default function SignalWatchlistPanel({
                       <div className="mt-1 text-xs font-black text-slate-900">
                         {radarData.check?.anchored_vwap?.bias?.includes("BULLISH")
                           ? "Bullish (> YTD VWAP)"
-                          : "Bearish (< YTD VWAP)"}
+                          : radarData.check?.anchored_vwap?.bias?.includes("BEARISH")
+                            ? "Bearish (< YTD VWAP)"
+                            : "Keine AVWAP-Daten"}
                       </div>
-                      {radarData.check?.anchored_vwap?.ytd ? (
-                        <div className="mt-0.5 text-[10px] text-slate-500">
-                          YTD: {radarData.check?.currency_symbol}{radarData.check?.anchored_vwap?.ytd?.toFixed(2)}
-                        </div>
-                      ) : null}
+                      {(() => {
+                        const rawYtd = radarData.check?.anchored_vwap?.ytd;
+                        const ytdVal =
+                          typeof rawYtd === "object" && rawYtd !== null
+                            ? Number(rawYtd.avwap ?? rawYtd.price ?? rawYtd.value)
+                            : Number(rawYtd);
+                        if (!Number.isFinite(ytdVal) || ytdVal <= 0) return null;
+                        return (
+                          <div className="mt-0.5 text-[10px] text-slate-500">
+                            YTD: {radarData.check?.currency_symbol}{ytdVal.toFixed(2)}
+                          </div>
+                        );
+                      })()}
                     </div>
                   </div>
 

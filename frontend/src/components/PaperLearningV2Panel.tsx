@@ -5,7 +5,40 @@ const pct = (value: unknown) => {
   return Number.isFinite(number) ? `${number.toFixed(1)}%` : "noch offen";
 };
 
-const label = (value: unknown) => String(value || "unclassified").replaceAll("_", " ").replaceAll(".", " · ");
+const LABEL_MAP: Record<string, string> = {
+  downtrend: "Abwärtstrend",
+  uptrend: "Aufwärtstrend",
+  sideways: "Seitwärts",
+  range: "Seitwärts",
+  high: "Hoch",
+  normal: "Normal",
+  low: "Niedrig",
+  unclassified: "nicht klassifiziert",
+  unknown: "unbekannt",
+};
+
+const label = (value: unknown): string => {
+  if (value && typeof value === "object") {
+    const obj = value as Record<string, unknown>;
+    const extracted = obj.label ?? obj.name ?? obj.regime ?? obj.value;
+    if (extracted !== undefined) return label(extracted);
+  }
+  let raw = String(value ?? "").trim();
+  if (!raw) return "nicht klassifiziert";
+  if (raw.startsWith("{") && raw.endsWith("}")) {
+    const match = raw.match(/['"]label['"]\s*:\s*['"]([^'"]+)['"]/i);
+    if (match?.[1]) {
+      raw = match[1];
+    }
+  }
+  const normalized = raw.replaceAll("_", " ").replaceAll(".", " · ");
+  const lower = normalized.toLowerCase();
+  if (LABEL_MAP[lower]) return LABEL_MAP[lower];
+  return normalized
+    .split(" · ")
+    .map((part) => LABEL_MAP[part.trim().toLowerCase()] ?? part.trim())
+    .join(" · ");
+};
 
 export default function PaperLearningV2Panel({
   data,

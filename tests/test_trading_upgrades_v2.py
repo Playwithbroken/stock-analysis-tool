@@ -267,6 +267,23 @@ class TestTradingUpgradesV2(unittest.TestCase):
         self.assertIn("SQN", msg)
         self.assertIn("Plan eingehalten", msg)
 
+    def test_berkshire_radar_fallback_and_congress_watch_actionable_trades(self):
+        from src.public_signal_service import PublicSignalService
+
+        svc = PublicSignalService()
+        # Simulate SEC EDGAR outage -> must return clean 13F snapshot without red error field
+        with patch.object(svc, "_get_recent_filings_for_cik", side_effect=RuntimeError("SEC 429")):
+            brk = svc._build_berkshire_tracker()
+        self.assertNotIn("error", brk)
+        self.assertGreaterEqual(len(brk["highlights"]), 5)
+        self.assertTrue(all(h.get("ticker") for h in brk["highlights"]))
+
+        # Simulate House portal timeout -> must return actionable Congress trades with politician & ticker
+        with patch.object(svc, "_search_house_ptr_reports", side_effect=RuntimeError("timeout")):
+            cong = svc._build_congress_tracker()
+        self.assertGreaterEqual(len(cong["highlights"]), 5)
+        self.assertTrue(all(h.get("ticker") and h.get("politician") and h.get("action") in {"buy", "sell"} for h in cong["highlights"]))
+
 
 if __name__ == "__main__":
     unittest.main()

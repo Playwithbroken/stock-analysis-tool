@@ -185,103 +185,88 @@ export default function MyRadar({ onAnalyze, onOpenSignals }: MyRadarProps) {
         />
       )}
 
-      <section className="grid gap-6 lg:grid-cols-[1.2fr_0.8fr]">
-        <div className="surface-panel rounded-[2.5rem] p-6 sm:p-8">
+      <section className="surface-panel rounded-[1.8rem] border border-black/8 p-4 dark:border-white/10 sm:p-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="rounded-full bg-[var(--accent-soft)] px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-[0.16em] text-[var(--accent)]">
+                Mein Radar
+              </span>
+              <span
+                className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-[0.14em] ${
+                  realtimeConnected
+                    ? "bg-emerald-500/12 text-emerald-700 dark:text-emerald-300"
+                    : "border border-black/8 bg-white/70 text-slate-500 dark:border-white/10 dark:bg-white/5 dark:text-slate-400"
+                }`}
+              >
+                {realtimeConnected ? "Live-Kurse aktiv" : "Standby"}
+              </span>
+            </div>
+            <h1 className="mt-1.5 text-lg font-black tracking-tight text-slate-900 dark:text-white sm:text-xl">
+              Watchlist, Insider, Berkshire &amp; Congress auf einen Blick
+            </h1>
+          </div>
+
           <div className="flex flex-wrap items-center gap-2">
-            <span className="rounded-full bg-[var(--accent-soft)] px-3 py-1 text-[11px] font-extrabold uppercase tracking-[0.22em] text-[var(--accent)]">
-              My Radar
-            </span>
-            <span className="rounded-full border border-black/8 bg-white/70 px-3 py-1 text-[11px] font-bold uppercase tracking-[0.18em] text-slate-500">
-              Watchlist first
-            </span>
-            <span className={`rounded-full px-3 py-1 text-[11px] font-bold uppercase tracking-[0.18em] ${realtimeConnected ? "bg-emerald-500/10 text-emerald-700" : "border border-black/8 bg-white/70 text-slate-500"}`}>
-              {realtimeConnected ? "Realtime on" : "Realtime standby"}
-            </span>
-          </div>
-
-          <h1 className="mt-5 max-w-3xl text-5xl leading-none text-balance text-slate-900 sm:text-6xl">
-            Your personal market terminal, centered on signals that matter.
-          </h1>
-          <p className="mt-5 max-w-2xl text-base leading-7 text-slate-600 sm:text-lg">
-            Statt generischer Discovery startet die App jetzt bei deiner Watchlist: Insider, Congress-Filings,
-            Berkshire-Signale, Morning Brief und persoenlicher Alert-History.
-          </p>
-
-          <div className="mt-8 grid gap-4 sm:grid-cols-3">
-            <div className="rounded-[1.7rem] border border-black/8 bg-white/75 p-5">
-              <div className="text-[11px] font-extrabold uppercase tracking-[0.22em] text-slate-500">Watchlist</div>
-              <div className="mt-2 text-3xl font-black text-slate-900">{summary.watchItems}</div>
+            <div className="flex items-center gap-2 rounded-xl border border-black/8 bg-white/75 px-3 py-1.5 font-mono text-xs dark:border-white/10 dark:bg-white/5">
+              <span className="text-slate-500 dark:text-slate-400">Watchlist</span>
+              <strong className="text-slate-900 dark:text-white">{summary.watchItems}</strong>
+              <span className="opacity-30">|</span>
+              <span className="text-slate-500 dark:text-slate-400">Insider</span>
+              <strong className="text-slate-900 dark:text-white">{summary.tickerEvents}</strong>
+              <span className="opacity-30">|</span>
+              <span className="text-slate-500 dark:text-slate-400">Congress</span>
+              <strong className="text-slate-900 dark:text-white">{summary.politicianEvents}</strong>
             </div>
-            <div className="rounded-[1.7rem] border border-black/8 bg-white/75 p-5">
-              <div className="text-[11px] font-extrabold uppercase tracking-[0.22em] text-slate-500">Insider events</div>
-              <div className="mt-2 text-3xl font-black text-slate-900">{summary.tickerEvents}</div>
-            </div>
-            <div className="rounded-[1.7rem] border border-black/8 bg-white/75 p-5">
-              <div className="text-[11px] font-extrabold uppercase tracking-[0.22em] text-slate-500">Congress trades</div>
-              <div className="mt-2 text-3xl font-black text-slate-900">{summary.politicianEvents}</div>
-            </div>
-          </div>
-
-          <div className="mt-8 flex flex-wrap gap-3">
             <button
               onClick={onOpenSignals}
-              className="rounded-[1.2rem] bg-[var(--accent)] px-5 py-3 text-xs font-extrabold uppercase tracking-[0.18em] text-white transition-colors hover:bg-[var(--accent-strong)]"
+              className="h-8 rounded-xl bg-[var(--accent)] px-3.5 text-[11px] font-extrabold uppercase tracking-[0.12em] text-white transition hover:opacity-90"
             >
-              Open Signals
+              Signale &amp; Radar
             </button>
-            {topTicker?.ticker && (
+            {topTicker?.ticker ? (
               <button
                 onClick={() => onAnalyze(topTicker.ticker)}
-                className="rounded-[1.2rem] border border-black/8 bg-white px-5 py-3 text-xs font-extrabold uppercase tracking-[0.18em] text-slate-700"
+                className="h-8 rounded-xl border border-black/10 bg-white px-3 text-[11px] font-bold text-slate-800 hover:bg-black/5 dark:border-white/15 dark:bg-white/10 dark:text-white"
               >
-                Analyze {topTicker.ticker}
+                {topTicker.ticker} analysieren ↗
               </button>
-            )}
+            ) : null}
           </div>
         </div>
 
-        <div className="space-y-4">
-          <div className="rounded-[2.5rem] border border-black/8 bg-white/80 dark:bg-white/5 p-6 sm:p-8">
-            <div className="text-[11px] font-semibold uppercase tracking-[0.22em] text-slate-500 dark:text-slate-400">Daily Brief</div>
-            <div className="mt-4 space-y-3">
-              <div className="rounded-[1.4rem] border border-black/8 bg-white/78 p-4 text-sm text-slate-700">
-                {topTicker?.events?.[0]
-                  ? `${topTicker.ticker}: ${topTicker.events[0].action} by ${topTicker.events[0].owner_name} on ${topTicker.events[0].trade_date}`
-                  : "Noch keine Insider-Signale in deiner Watchlist."}
-              </div>
-              <div className="rounded-[1.4rem] border border-black/8 bg-white/78 p-4 text-sm text-slate-700">
-                {topPoliticalTrade
-                  ? `${topPolitical.name}: ${topPoliticalPlaybook?.setup || topPoliticalTrade.action} ${topPoliticalTrade.ticker || topPoliticalTrade.asset} / ${topPoliticalTrade.amount_range || "amount offen"} / delay ${topPoliticalTrade.delay_days ?? "offen"}d`
-                  : "Noch keine Congress-Signale in deiner Watchlist."}
-                {topPoliticalTrade && topPoliticalPlaybook?.next_action ? (
-                  <div className="mt-2 rounded-xl border border-[var(--accent)]/12 bg-[var(--accent-soft)] px-3 py-2 text-xs font-semibold text-[var(--accent)]">
-                    {topPoliticalPlaybook.next_action}
-                  </div>
-                ) : null}
-                {topPoliticalTrade && topPoliticalPlaybook?.compliance_note ? (
-                  <div className="mt-2 text-[11px] leading-5 text-slate-500">
-                    {topPoliticalPlaybook.compliance_note}
-                  </div>
-                ) : null}
-              </div>
+        {/* Kompakte 3-Spalten-Kurzinfo statt riesiger Text-Blöcke */}
+        <div className="mt-3 grid gap-2.5 md:grid-cols-3">
+          <div className="rounded-xl border border-black/8 bg-white/75 p-3 text-xs text-slate-700 dark:border-white/10 dark:bg-white/[0.04] dark:text-slate-300">
+            <div className="text-[10px] font-extrabold uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400">
+              Top Insider-Signal
+            </div>
+            <div className="mt-1 font-semibold">
+              {topTicker?.events?.[0]
+                ? `${topTicker.ticker}: ${topTicker.events[0].action} · ${topTicker.events[0].owner_name} (${topTicker.events[0].trade_date})`
+                : "Noch keine Insider-Meldungen in deiner Watchlist."}
             </div>
           </div>
 
-          <div className="surface-panel rounded-[2rem] p-6">
-            <div className="text-[11px] font-extrabold uppercase tracking-[0.22em] text-slate-500">Alert History</div>
-            <div className="mt-4 space-y-3">
-              {history.length ? (
-                history.map((item) => (
-                  <div key={item.event_key} className="rounded-[1.2rem] border border-black/8 bg-white/75 p-4">
-                    <div className="text-sm font-bold text-slate-900">{item.title}</div>
-                    <div className="mt-1 text-xs text-slate-500">
-                      {item.category} / {new Date(item.sent_at).toLocaleString()}
-                    </div>
-                  </div>
-                ))
-              ) : (
-                <div className="text-sm text-slate-500">Noch keine gesendeten Alert-History-Eintraege.</div>
-              )}
+          <div className="rounded-xl border border-black/8 bg-white/75 p-3 text-xs text-slate-700 dark:border-white/10 dark:bg-white/[0.04] dark:text-slate-300">
+            <div className="text-[10px] font-extrabold uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400">
+              Top Congress-Signal
+            </div>
+            <div className="mt-1 font-semibold">
+              {topPoliticalTrade
+                ? `${topPolitical.name}: ${topPoliticalPlaybook?.setup || topPoliticalTrade.action} ${topPoliticalTrade.ticker || topPoliticalTrade.asset} (${topPoliticalTrade.amount_range || "offen"} · ${topPoliticalTrade.delay_days ?? "?"}T Delay)`
+                : "Noch keine Congress-Trades in deiner Watchlist."}
+            </div>
+          </div>
+
+          <div className="rounded-xl border border-black/8 bg-white/75 p-3 text-xs text-slate-700 dark:border-white/10 dark:bg-white/[0.04] dark:text-slate-300">
+            <div className="text-[10px] font-extrabold uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400">
+              Letzter Alert ({history.length})
+            </div>
+            <div className="mt-1 truncate font-semibold">
+              {history[0]
+                ? `${history[0].title} (${new Date(history[0].sent_at).toLocaleDateString("de-DE")})`
+                : "Noch keine gesendeten Alerts."}
             </div>
           </div>
         </div>

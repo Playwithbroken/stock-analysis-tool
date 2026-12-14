@@ -1280,10 +1280,34 @@ export default function WorldMarketMap({
         }));
       },
       onPointerUp: (event: React.PointerEvent<HTMLDivElement>) => {
+        const dragStart = mapDragRef.current;
+        const movedDist = dragStart
+          ? Math.hypot(event.clientX - dragStart.x, event.clientY - dragStart.y)
+          : 999;
         mapPointerRef.current.delete(event.pointerId);
         mapDragRef.current = null;
         mapPinchRef.current = null;
         setIsMapDragging(false);
+        if (movedDist < 8) {
+          const hitEl = document.elementFromPoint(event.clientX, event.clientY);
+          if (hitEl && !hitEl.closest("button")) {
+            const countryEl = hitEl.closest("g[id], path[id]");
+            const rawId = countryEl?.getAttribute("id")?.toLowerCase() || "";
+            if (rawId && /^[a-z]{2}$/.test(rawId)) {
+              let name = rawId.toUpperCase();
+              if (typeof Intl !== "undefined" && typeof (Intl as any).DisplayNames === "function") {
+                try {
+                  const dn = new (Intl as any).DisplayNames(["de"], { type: "region" });
+                  const localized = dn.of(rawId.toUpperCase());
+                  if (localized) name = localized;
+                } catch {
+                  // keep code
+                }
+              }
+              setHovered2dCountry({ iso2: rawId, name, x: 0, y: 0 });
+            }
+          }
+        }
       },
       onPointerCancel: (event: React.PointerEvent<HTMLDivElement>) => {
         mapPointerRef.current.delete(event.pointerId);
@@ -2009,6 +2033,25 @@ export default function WorldMarketMap({
           <div
             className="world-map-canvas interactive-world-map relative mt-3 h-[220px] overflow-hidden rounded-[1.15rem] border border-black/6 bg-[#f5f5f7] dark:bg-[#121214] min-[430px]:h-[246px]"
             {...mapCanvasHandlers}
+            onClick={(e) => {
+              const target = e.target as Element | null;
+              if (target?.closest?.("button")) return;
+              const countryEl = target?.closest?.("g[id], path[id]");
+              const rawId = countryEl?.getAttribute("id")?.toLowerCase() || "";
+              if (rawId && /^[a-z]{2}$/.test(rawId)) {
+                let name = rawId.toUpperCase();
+                if (typeof Intl !== "undefined" && typeof (Intl as any).DisplayNames === "function") {
+                  try {
+                    const dn = new (Intl as any).DisplayNames(["de"], { type: "region" });
+                    const localized = dn.of(rawId.toUpperCase());
+                    if (localized) name = localized;
+                  } catch {
+                    // keep code
+                  }
+                }
+                setHovered2dCountry({ iso2: rawId, name, x: 0, y: 0 });
+              }
+            }}
           >
             <div className="world-map-glow pointer-events-none absolute inset-0 bg-black/[0.01] dark:bg-white/[0.01]" />
             <div className="world-map-interactive-layer absolute inset-0" style={mapContentStyle}>
@@ -2061,7 +2104,7 @@ export default function WorldMarketMap({
               ))}
             </div>
             <div className="world-map-gesture-hint absolute bottom-2 left-2 z-30 rounded-full border border-black/8 dark:border-white/10 bg-white/88 dark:bg-[#1d1d1f]/90 px-2.5 py-1 text-[9px] font-extrabold uppercase tracking-[0.12em] text-slate-500 dark:text-neutral-400 shadow-[0_8px_18px_rgba(15,23,42,0.08)]">
-              Ziehen / Pinch / {mapZoomLabel}
+              Land tippen / Pinch / {mapZoomLabel}
             </div>
 
             {!positionedGeoSignals.length ? (
@@ -2070,6 +2113,55 @@ export default function WorldMarketMap({
               </div>
             ) : null}
           </div>
+
+          {/* Mobile Country Tap Info Card */}
+          {hovered2dCountry ? (() => {
+            const brief = countryBriefs[hovered2dCountry.iso2];
+            return (
+              <div className="mt-2.5 rounded-xl border border-slate-700/80 bg-[#0b1220] p-3 text-left text-white shadow-lg">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs font-black text-white">{hovered2dCountry.name}</span>
+                    <span className="rounded-full border border-white/15 bg-white/10 px-2 py-0.5 text-[9px] font-extrabold uppercase tracking-wider text-cyan-300">
+                      {brief ? brief.category : "Ruhig"}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setHovered2dCountry(null)}
+                    aria-label="Länder-Info schließen"
+                    className="rounded-lg p-1 text-slate-400 hover:bg-white/10 hover:text-white"
+                  >
+                    <X size={13} />
+                  </button>
+                </div>
+                {brief ? (
+                  <>
+                    <div className="mt-1.5 text-xs font-semibold leading-snug text-slate-100">
+                      {brief.headline}
+                    </div>
+                    {brief.detail ? (
+                      <div className="mt-1 text-[11px] leading-snug text-slate-400">{brief.detail}</div>
+                    ) : null}
+                    {brief.assets && brief.assets.length > 0 ? (
+                      <div className="mt-2 flex flex-wrap items-center gap-1">
+                        <span className="text-[9px] font-bold uppercase tracking-wider text-slate-400">Fokus:</span>
+                        {brief.assets.slice(0, 4).map((asset) => (
+                          <span key={asset} className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-[9px] font-bold text-cyan-300">
+                            {asset}
+                          </span>
+                        ))}
+                      </div>
+                    ) : null}
+                  </>
+                ) : (
+                  <div className="mt-1 text-[11px] text-slate-400">
+                    Keine akute Krisen- oder Marktmeldung für dieses Land im aktuellen Feed.
+                  </div>
+                )}
+              </div>
+            );
+          })() : null}
 
           {visibleEventLayerSignals.length ? (
             <div className="mt-3 grid gap-2">

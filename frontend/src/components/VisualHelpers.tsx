@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
-import { HelpCircle } from "lucide-react";
+import { createPortal } from "react-dom";
+import { HelpCircle, X } from "lucide-react";
 
 export interface GlossaryEntry {
   title: string;
@@ -127,12 +128,47 @@ export function InfoTooltip({
 
   if (!resolvedText) return null;
 
+  const isMobileViewport = typeof window !== "undefined" && window.innerWidth < 640;
+
+  const tooltipBody = (
+    <>
+      <span className="flex items-start justify-between gap-2">
+        {resolvedTitle ? (
+          <span className="block text-[11px] font-bold text-white">{resolvedTitle}</span>
+        ) : (
+          <span />
+        )}
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            setOpen(false);
+          }}
+          aria-label="Erklärung schließen"
+          className="rounded-md p-0.5 text-slate-400 hover:bg-white/10 hover:text-white sm:hidden"
+        >
+          <X size={13} />
+        </button>
+      </span>
+      <span className="mt-1 block leading-relaxed text-slate-300">{resolvedText}</span>
+      {resolvedRule ? (
+        <span className="mt-1.5 block rounded-lg bg-blue-500/15 px-2 py-1 text-[10px] font-semibold text-blue-300">
+          {resolvedRule}
+        </span>
+      ) : null}
+    </>
+  );
+
   return (
     <span
       ref={containerRef}
       className={`relative inline-flex items-center align-middle ${className}`}
-      onMouseEnter={() => setOpen(true)}
-      onMouseLeave={() => setOpen(false)}
+      onPointerEnter={(e) => {
+        if (e.pointerType === "mouse") setOpen(true);
+      }}
+      onPointerLeave={(e) => {
+        if (e.pointerType === "mouse") setOpen(false);
+      }}
     >
       <button
         type="button"
@@ -145,25 +181,28 @@ export function InfoTooltip({
       >
         <HelpCircle size={12} />
       </button>
-      {open ? (
-        <span
-          role="tooltip"
-          onClick={(e) => e.stopPropagation()}
-          className={`absolute left-1/2 z-[120] w-64 -translate-x-1/2 rounded-xl border border-slate-700/80 bg-slate-950/95 p-3 text-left text-[11px] font-normal normal-case tracking-normal text-slate-100 shadow-2xl backdrop-blur-md ${
-            placement === "bottom" ? "top-full mt-2" : "bottom-full mb-2"
-          }`}
-        >
-          {resolvedTitle ? (
-            <span className="block text-[11px] font-bold text-white">{resolvedTitle}</span>
-          ) : null}
-          <span className="mt-1 block leading-relaxed text-slate-300">{resolvedText}</span>
-          {resolvedRule ? (
-            <span className="mt-1.5 block rounded-lg bg-blue-500/15 px-2 py-1 text-[10px] font-semibold text-blue-300">
-              {resolvedRule}
+      {open && isMobileViewport && typeof document !== "undefined"
+        ? createPortal(
+            <span
+              role="tooltip"
+              onClick={(e) => e.stopPropagation()}
+              className="fixed inset-x-4 bottom-20 z-[260] block rounded-2xl border border-slate-700/80 bg-slate-950/95 p-3.5 text-left text-[11px] font-normal normal-case tracking-normal text-slate-100 shadow-2xl backdrop-blur-md"
+            >
+              {tooltipBody}
+            </span>,
+            document.body,
+          )
+        : open ? (
+            <span
+              role="tooltip"
+              onClick={(e) => e.stopPropagation()}
+              className={`absolute left-1/2 z-[120] w-64 -translate-x-1/2 rounded-xl border border-slate-700/80 bg-slate-950/95 p-3 text-left text-[11px] font-normal normal-case tracking-normal text-slate-100 shadow-2xl backdrop-blur-md ${
+                placement === "bottom" ? "top-full mt-2" : "bottom-full mb-2"
+              }`}
+            >
+              {tooltipBody}
             </span>
           ) : null}
-        </span>
-      ) : null}
     </span>
   );
 }

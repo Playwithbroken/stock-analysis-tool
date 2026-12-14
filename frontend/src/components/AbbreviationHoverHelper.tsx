@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
+import { X } from "lucide-react";
 
 interface AbbrEntry {
   full: string;
@@ -348,6 +349,7 @@ export default function AbbreviationHoverHelper({ enabled }: { enabled: boolean 
     entry: AbbrEntry;
     x: number;
     y: number;
+    fromTouch?: boolean;
   } | null>(null);
   const timerRef = useRef<number | null>(null);
   const lastCoordsRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
@@ -403,18 +405,49 @@ export default function AbbreviationHoverHelper({ enabled }: { enabled: boolean 
       }, 170);
     };
 
-    const handleDismiss = () => {
+    const handleTouchTap = (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (!target) return;
+      if (target.closest("[data-abbr-card='true']")) return;
+      // Don't hijack interactive controls on tap
+      if (target.closest("button, a, input, textarea, select, canvas, svg, [role='button'], [role='tooltip']")) {
+        setActive(null);
+        return;
+      }
+      const isCompactViewport = window.innerWidth < 768;
+      if (!isCompactViewport) return;
+      const word = extractWordAtPoint(e.clientX, e.clientY);
+      if (!word) {
+        setActive(null);
+        return;
+      }
+      const upper = word.toUpperCase();
+      const isLikelyAbbr =
+        word === upper || upper === "ABGST" || upper === "YOY" || upper === "QOQ" || upper === "P/E" || upper === "P/B" || upper === "R:R";
+      const entry = isLikelyAbbr ? ABBREVIATION_DICTIONARY[upper] : undefined;
+      if (entry) {
+        setActive({ abbr: upper, entry, x: e.clientX, y: e.clientY, fromTouch: true });
+      } else {
+        setActive(null);
+      }
+    };
+
+    const handleDismiss = (e?: Event) => {
+      const target = e?.target as HTMLElement | null;
+      if (target?.closest?.("[data-abbr-card='true']")) return;
       clearTimer();
       setActive(null);
     };
 
     window.addEventListener("mousemove", handleMouseMove, { passive: true });
+    window.addEventListener("click", handleTouchTap, { passive: true });
     window.addEventListener("scroll", handleDismiss, { passive: true, capture: true });
     window.addEventListener("mousedown", handleDismiss, { passive: true });
 
     return () => {
       clearTimer();
       window.removeEventListener("mousemove", handleMouseMove);
+      window.removeEventListener("click", handleTouchTap);
       window.removeEventListener("scroll", handleDismiss, true);
       window.removeEventListener("mousedown", handleDismiss);
     };
@@ -423,27 +456,49 @@ export default function AbbreviationHoverHelper({ enabled }: { enabled: boolean 
   if (!enabled || !active) return null;
 
   const vw = typeof window !== "undefined" ? window.innerWidth : 1280;
+  const isMobile = vw < 640 || Boolean(active.fromTouch);
   const clampedX = Math.max(150, Math.min(vw - 150, active.x));
   const showBelow = active.y < 140;
 
   return (
     <div
       role="tooltip"
-      className={`pointer-events-none fixed z-[220] w-72 -translate-x-1/2 rounded-xl border border-blue-500/35 bg-slate-950/95 p-3 text-left text-white shadow-2xl backdrop-blur-md transition-opacity duration-150 ${
-        showBelow ? "mt-3" : "-translate-y-full -mt-3"
-      }`}
-      style={{
-        left: clampedX,
-        top: showBelow ? active.y + 10 : Math.max(12, active.y - 10),
-      }}
+      data-abbr-card="true"
+      className={
+        isMobile
+          ? "fixed inset-x-4 bottom-20 z-[240] rounded-2xl border border-blue-500/40 bg-slate-950/95 p-3.5 text-left text-white shadow-2xl backdrop-blur-md"
+          : `pointer-events-none fixed z-[220] w-72 -translate-x-1/2 rounded-xl border border-blue-500/35 bg-slate-950/95 p-3 text-left text-white shadow-2xl backdrop-blur-md transition-opacity duration-150 ${
+              showBelow ? "mt-3" : "-translate-y-full -mt-3"
+            }`
+      }
+      style={
+        isMobile
+          ? undefined
+          : {
+              left: clampedX,
+              top: showBelow ? active.y + 10 : Math.max(12, active.y - 10),
+            }
+      }
     >
-      <div className="flex items-center gap-2">
-        <span className="rounded-md bg-blue-500/20 px-1.5 py-0.5 font-mono text-[11px] font-black text-blue-300">
-          {active.abbr}
-        </span>
-        <span className="truncate text-[11px] font-bold text-white">
-          {active.entry.full}
-        </span>
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-2">
+          <span className="shrink-0 rounded-md bg-blue-500/20 px-1.5 py-0.5 font-mono text-[11px] font-black text-blue-300">
+            {active.abbr}
+          </span>
+          <span className="truncate text-[11px] font-bold text-white">
+            {active.entry.full}
+          </span>
+        </div>
+        {isMobile ? (
+          <button
+            type="button"
+            onClick={() => setActive(null)}
+            aria-label="Erklärung schließen"
+            className="shrink-0 rounded-lg p-1 text-slate-400 hover:bg-white/10 hover:text-white"
+          >
+            <X size={14} />
+          </button>
+        ) : null}
       </div>
       <p className="mt-1.5 text-[11px] leading-relaxed text-slate-300">
         {active.entry.desc}

@@ -1,4 +1,5 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import type { ComponentType, LazyExoticComponent } from "react";
 import SearchBar, { normalizeTickerInput } from "./components/SearchBar";
 import LoadingState from "./components/LoadingState";
@@ -1841,9 +1842,16 @@ function AppContent() {
               </button>
             </div>
 
-            {/* Compact Popover Menu for secondary mobile/tablet actions */}
-            {isHeaderMenuOpen ? (
-              <div className="absolute right-2 top-[60px] z-50 w-56 rounded-2xl border border-black/10 bg-white/95 p-1.5 shadow-xl backdrop-blur-xl dark:border-white/15 dark:bg-[#14171c]/95">
+            {/* Compact Popover Menu for secondary mobile/tablet actions (portaled to body so header overflow/backdrop never clips it) */}
+            {isHeaderMenuOpen && typeof document !== "undefined"
+              ? createPortal(
+                  <>
+                    <div
+                      className="fixed inset-0 z-[255] bg-black/20 backdrop-blur-[1px]"
+                      onClick={() => setIsHeaderMenuOpen(false)}
+                      aria-hidden="true"
+                    />
+                    <div className="fixed right-3 top-16 z-[260] w-60 rounded-2xl border border-black/10 bg-white/95 p-1.5 shadow-2xl backdrop-blur-xl dark:border-white/15 dark:bg-[#14171c]/98">
                 <button
                   type="button"
                   onClick={() => {
@@ -1927,7 +1935,10 @@ function AppContent() {
                   <span>Arbeitsbereich sperren</span>
                 </button>
               </div>
-            ) : null}
+                  </>,
+                  document.body,
+                )
+              : null}
           </div>
         </div>
 

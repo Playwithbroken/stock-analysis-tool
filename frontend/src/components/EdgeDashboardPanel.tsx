@@ -1299,17 +1299,19 @@ export default function EdgeDashboardPanel({
         </div>
       ) : null}
 
-      <div className="mt-5 grid grid-cols-2 gap-3 xl:grid-cols-4">
+      <div className="mt-5 grid grid-cols-2 gap-2.5 sm:gap-3 xl:grid-cols-4">
         {kpis.map((item) => {
           const Icon = item.icon;
           return (
-            <div key={item.label} className="rounded-[1.25rem] border border-black/6 bg-white/70 dark:border-white/10 dark:bg-white/5 p-4 shadow-xs">
-              <div className="flex items-center justify-between gap-3">
-                <div className="text-[10px] font-semibold uppercase tracking-[0.16em] text-slate-500 dark:text-slate-400">{item.label}</div>
-                <Icon size={16} className="text-slate-400" />
+            <div key={item.label} className="min-w-0 overflow-hidden rounded-[1.25rem] border border-black/6 bg-white/70 p-3 shadow-xs dark:border-white/10 dark:bg-white/5 sm:p-4">
+              <div className="flex items-center justify-between gap-1.5 sm:gap-3">
+                <div className="min-w-0 truncate text-[9px] font-semibold uppercase tracking-[0.06em] text-slate-500 dark:text-slate-400 sm:text-[10px] sm:tracking-[0.14em]" title={item.label}>
+                  {item.label}
+                </div>
+                <Icon size={15} className="shrink-0 text-slate-400" />
               </div>
-              <div className="mt-2.5 break-words text-2xl font-semibold tracking-tight text-slate-950 dark:text-white">{item.value}</div>
-              <div className="mt-1 break-words text-xs font-normal leading-5 text-slate-500 dark:text-slate-400">{item.detail}</div>
+              <div className="mt-2 truncate text-lg font-semibold tracking-tight text-slate-950 dark:text-white sm:mt-2.5 sm:text-2xl">{item.value}</div>
+              <div className="mt-1 line-clamp-2 text-[11px] font-normal leading-4 text-slate-500 dark:text-slate-400 sm:text-xs sm:leading-5">{item.detail}</div>
             </div>
           );
         })}

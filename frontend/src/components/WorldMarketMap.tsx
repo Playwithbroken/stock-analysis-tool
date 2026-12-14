@@ -1611,7 +1611,13 @@ export default function WorldMarketMap({
   const clustered2dSignals = useMemo(() => {
     const parsePct = (val?: string | number) => {
       if (typeof val === "number") return val;
-      const n = parseFloat(String(val || "50"));
+      const str = String(val || "");
+      const pctMatch = str.match(/(-?\d+(?:\.\d+)?)\s*%/);
+      if (pctMatch) {
+        const parsed = parseFloat(pctMatch[1]);
+        if (Number.isFinite(parsed)) return parsed;
+      }
+      const n = parseFloat(str);
       return Number.isFinite(n) ? n : 50;
     };
     // When zoomed in > 1.6x, shrink cluster radius so hotspots automatically split open
@@ -1626,8 +1632,8 @@ export default function WorldMarketMap({
     }> = [];
 
     positionedGeoSignals.forEach((item, index) => {
-      const x = parsePct((item.adjustedStyle as any)?.left);
-      const y = parsePct((item.adjustedStyle as any)?.top);
+      const x = parsePct(item.markerPosition?.left ?? (item.adjustedStyle as any)?.left);
+      const y = parsePct(item.markerPosition?.top ?? (item.adjustedStyle as any)?.top);
       const tone = countryToneForEvent(item);
       const existing = clusters.find((c) => Math.hypot(c.left - x, c.top - y) <= radius);
       if (existing) {

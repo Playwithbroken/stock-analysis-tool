@@ -390,6 +390,15 @@ export default function BrokerChat({
     }
   };
 
+  useEffect(() => {
+    const onPrompt = (ev: Event) => {
+      const prompt = (ev as CustomEvent<{ prompt?: string }>)?.detail?.prompt;
+      if (prompt) setInput(prompt);
+    };
+    window.addEventListener("brokerfreund:chat-prompt", onPrompt);
+    return () => window.removeEventListener("brokerfreund:chat-prompt", onPrompt);
+  }, []);
+
   const handleSend = async () => {
     if (!input.trim() || loading) return;
     await submitMessage(input);

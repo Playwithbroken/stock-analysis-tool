@@ -55,6 +55,7 @@ interface PortfolioViewProps {
   onRemoveHolding: (portfolioId: string, ticker: string) => void;
   onAnalyzeStock: (ticker: string) => void;
   onRefresh: () => Promise<unknown> | unknown;
+  onOpenKiXray?: (prompt: string) => void;
 }
 
 interface PortfolioAnalysis {
@@ -260,6 +261,7 @@ export default function PortfolioView({
   onRemoveHolding,
   onAnalyzeStock,
   onRefresh,
+  onOpenKiXray,
 }: PortfolioViewProps) {
   const { currency, formatPrice, convert, exchangeRate } = useCurrency();
   const [selectedPortfolio, setSelectedPortfolio] = useState<string | null>(null);
@@ -1344,6 +1346,26 @@ export default function PortfolioView({
                       Struktur-Werkzeuge:
                     </div>
                     <div className="flex flex-wrap gap-2">
+                      {onOpenKiXray && currentPortfolio ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const list = (currentPortfolio.holdings || [])
+                              .slice(0, 15)
+                              .map((h) => `${h.ticker} (${h.shares} Stk.)`)
+                              .join(", ");
+                            onOpenKiXray(
+                              `Führe ein komplettes KI-Depot-Röntgen für mein Depot "${currentPortfolio.name}" (${list || "leer"}) durch: 1) Klumpenrisiken & Sektor-Korrelation, 2) Earnings-Minen der nächsten 14 Tage, 3) ETF-TER-Check & 4) konkrete Rebalancing- und Stop-Loss-Vorschläge in EUR.`,
+                            );
+                          }}
+                          className="rounded-full border border-emerald-500/35 bg-emerald-500/12 px-3.5 py-2 text-xs font-bold text-emerald-800 transition-colors hover:bg-emerald-500/20 dark:text-emerald-300"
+                        >
+                          <span className="inline-flex items-center gap-1.5">
+                            <Sparkles size={13} />
+                            KI-Depot-Röntgen
+                          </span>
+                        </button>
+                      ) : null}
                       <button
                         onClick={() => setShowRebalanceWizard((prev) => !prev)}
                         className={`rounded-full border px-3.5 py-2 text-xs font-semibold transition-colors ${

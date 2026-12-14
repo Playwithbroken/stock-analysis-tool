@@ -27,6 +27,7 @@ export default function AlarmCenterModal({
   const { formatPrice } = useCurrency();
   const [alerts, setAlerts] = useState<AlertItem[]>([]);
   const [loading, setLoading] = useState(false);
+  const [liveSpots, setLiveSpots] = useState<Record<string, number>>({});
 
   const loadAlerts = useCallback(async () => {
     setLoading(true);
@@ -34,14 +35,42 @@ export default function AlarmCenterModal({
       const res = await fetch("/api/alerts");
       if (res.ok) {
         const json = await res.json();
-        setAlerts(Array.isArray(json) ? json : []);
+        const list: AlertItem[] = Array.isArray(json) ? json : [];
+        setAlerts(list);
+        // Fetch live spot prices for symbols not already in quotes
+        const missing = Array.from(
+          new Set(
+            list
+              .map((a) => String(a.symbol || "").toUpperCase())
+              .filter((sym) => sym && !quotes[sym]?.price),
+          ),
+        ).slice(0, 12);
+        if (missing.length > 0) {
+          Promise.allSettled(
+            missing.map((sym) =>
+              fetch(`/api/market/quote-spread/${encodeURIComponent(sym)}`)
+                .then((r) => (r.ok ? r.json() : null))
+                .then((d) => ({ sym, px: Number(d?.price || d?.ask || d?.bid || 0) })),
+            ),
+          ).then((results) => {
+            const next: Record<string, number> = {};
+            for (const r of results) {
+              if (r.status === "fulfilled" && r.value.px > 0) {
+                next[r.value.sym] = r.value.px;
+              }
+            }
+            if (Object.keys(next).length > 0) {
+              setLiveSpots((prev) => ({ ...prev, ...next }));
+            }
+          });
+        }
       }
     } catch {
       // ignore
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [quotes]);
 
   useEffect(() => {
     if (isOpen) void loadAlerts();
@@ -130,16 +159,35 @@ export default function AlarmCenterModal({
               Noch keine aktiven Alarme. Du kannst im TradingView-Chart oder im Top LONG/SHORT Radar mit 1 Klick TP &amp; SL Alarme setzen.
             </div>
           ) : (
-            alerts.map((item) => {
-              const spot = Number(quotes[item.symbol]?.price || 0);
+            [...alerts]
+              .sort((a, b) => {
+                if (a.enabled !== b.enabled) return a.enabled ? -1 : 1;
+                const spotA = Number(quotes[a.symbol]?.price || liveSpots[a.symbol.toUpperCase()] || 0);
+                const spotB = Number(quotes[b.symbol]?.price || liveSpots[b.symbol.toUpperCase()] || 0);
+                const dA = spotA > 0 ? Math.abs((a.target_price - spotA) / spotA) : 999;
+                const dB = spotB > 0 ? Math.abs((b.target_price - spotB) / spotB) : 999;
+                return dA - dB;
+              })
+              .map((item) => {
+              const spot = Number(quotes[item.symbol]?.price || liveSpots[item.symbol.toUpperCase()] || 0);
               const distPct = spot > 0 ? ((item.target_price - spot) / spot) * 100 : null;
+              const isHot = item.enabled && distPct != null && Math.abs(distPct) <= 2.0;
               return (
                 <div
                   key={item.id}
-                  className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-black/8 bg-white/80 px-4 py-3 dark:border-white/10 dark:bg-white/5"
+                  className={`flex flex-wrap items-center justify-between gap-3 rounded-2xl border px-4 py-3 ${
+                    isHot
+                      ? "border-amber-500/45 bg-amber-500/[0.08] dark:bg-amber-500/12"
+                      : "border-black/8 bg-white/80 dark:border-white/10 dark:bg-white/5"
+                  }`}
                 >
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
+                      {isHot ? (
+                        <span className="rounded-full bg-amber-500 px-2 py-0.5 text-[9px] font-black uppercase tracking-[0.12em] text-black">
+                          HEISS &lt;2 %
+                        </span>
+                      ) : null}
                       <button
                         type="button"
                         onClick={() => {
@@ -163,9 +211,13 @@ export default function AlarmCenterModal({
                         {formatPrice(item.target_price, undefined, "USD")}
                       </span>
                       {distPct != null ? (
-                        <span className="font-mono text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                        <span
+                          className={`font-mono text-[11px] font-bold ${
+                            isHot ? "text-amber-800 dark:text-amber-300" : "text-slate-500 dark:text-slate-400"
+                          }`}
+                        >
                           ({distPct >= 0 ? "+" : ""}
-                          {distPct.toFixed(1)} % vom Kurs)
+                          {distPct.toFixed(1)} % Abstand)
                         </span>
                       ) : null}
                     </div>

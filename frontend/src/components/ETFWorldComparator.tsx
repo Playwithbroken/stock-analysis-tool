@@ -439,6 +439,15 @@ export default function ETFWorldComparator({
   const [monthlyEur, setMonthlyEur] = useState<number>(300);
   const [years, setYears] = useState<number>(10);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [portfolioWeights, setPortfolioWeights] = useState<Record<string, number>>({
+    "EUNL.DE": 70,
+    "IS3N.DE": 30,
+  });
+
+  const applyMixPreset = (weights: Record<string, number>) => {
+    setPortfolioWeights(weights);
+    setCompareTickers(Object.keys(weights).slice(0, 3));
+  };
 
   // Merge live 1w performance from backend /api/discovery/etfs into curated Finanzfluss-grade catalog
   const catalog = useMemo<EtfCatalogEntry[]>(() => {
@@ -454,6 +463,29 @@ export default function ETFWorldComparator({
       };
     });
   }, [backendEtfs]);
+
+  const portfolioMixSummary = useMemo(() => {
+    const entries = Object.entries(portfolioWeights)
+      .map(([tkr, w]) => ({ etf: catalog.find((e) => e.ticker === tkr), w: Math.max(0, Number(w) || 0) }))
+      .filter((item): item is { etf: EtfCatalogEntry; w: number } => Boolean(item.etf && item.w > 0));
+    const totalW = entries.reduce((acc, item) => acc + item.w, 0) || 1;
+    let weightedTer = 0;
+    let weightedUsa = 0;
+    let weightedRet5y = 0;
+    let weightedEndNet = 0;
+    const rows = entries.map(({ etf, w }) => {
+      const share = w / totalW;
+      const pct = Math.round(share * 100);
+      const monthlyShare = monthlyEur * share;
+      const sim = simulateEtfOutcome(etf, initialEur * share, monthlyShare, years);
+      weightedTer += etf.ter * share;
+      weightedUsa += etf.usaWeightPct * share;
+      weightedRet5y += etf.ret5yPa * share;
+      weightedEndNet += sim.endNetAfterTax;
+      return { etf, pct, monthlyShare, endNet: sim.endNetAfterTax };
+    });
+    return { rows, weightedTer, weightedUsa, weightedRet5y, weightedEndNet };
+  }, [portfolioWeights, catalog, initialEur, monthlyEur, years]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -795,6 +827,107 @@ export default function ETFWorldComparator({
             </table>
           </div>
         ) : null}
+      </section>
+
+      {/* ETF-Portfolio-Baukasten (wie Finanzfluss 70/30 & Core-Satellite Mischer) */}
+      <section className="surface-panel rounded-[1.8rem] border border-black/8 p-5 dark:border-white/10 sm:p-6">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <div className="text-[10px] font-extrabold uppercase tracking-[0.18em] text-indigo-700 dark:text-indigo-300">
+              ETF-Portfolio-Baukasten (Finanzfluss-Mischer)
+            </div>
+            <h3 className="mt-1 text-base font-black text-slate-900 dark:text-white sm:text-lg">
+              Dein Wunsch-Portfolio live mischen &amp; Scalable PRIME+ Sparplan berechnen
+            </h3>
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            <button
+              type="button"
+              onClick={() => applyMixPreset({ "EUNL.DE": 70, "IS3N.DE": 30 })}
+              className="rounded-lg border border-black/10 bg-white/80 px-2.5 py-1 text-[10px] font-bold text-slate-700 hover:bg-white dark:border-white/15 dark:bg-white/10 dark:text-slate-200"
+            >
+              70/30 Welt + EM
+            </button>
+            <button
+              type="button"
+              onClick={() => applyMixPreset({ "VWCE.DE": 70, "SXRV.DE": 20, "EWG2.DE": 10 })}
+              className="rounded-lg border border-black/10 bg-white/80 px-2.5 py-1 text-[10px] font-bold text-slate-700 hover:bg-white dark:border-white/15 dark:bg-white/10 dark:text-slate-200"
+            >
+              Core-Satellite 70/20/10
+            </button>
+            <button
+              type="button"
+              onClick={() => applyMixPreset({ "VWCE.DE": 60, "DBX0AN.DE": 25, "EWG2.DE": 15 })}
+              className="rounded-lg border border-black/10 bg-white/80 px-2.5 py-1 text-[10px] font-bold text-slate-700 hover:bg-white dark:border-white/15 dark:bg-white/10 dark:text-slate-200"
+            >
+              Defensiv 60/25/15
+            </button>
+          </div>
+        </div>
+
+        <div className="mt-4 grid gap-4 lg:grid-cols-[1.2fr_0.8fr]">
+          <div className="space-y-2.5">
+            {portfolioMixSummary.rows.map(({ etf, pct, monthlyShare }) => (
+              <div
+                key={`mix-${etf.ticker}`}
+                className="rounded-xl border border-black/8 bg-white/75 px-3.5 py-2.5 dark:border-white/10 dark:bg-white/[0.04]"
+              >
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <div className="min-w-0 truncate font-bold text-slate-900 dark:text-white">
+                    <span className="mr-1.5 font-mono text-indigo-700 dark:text-indigo-300">{etf.ticker}</span>
+                    {etf.name}
+                  </div>
+                  <span className="shrink-0 font-mono text-xs font-black text-slate-900 dark:text-white">
+                    {pct} % ({fmtEur(monthlyShare)}/Mt.)
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={5}
+                  max={90}
+                  step={5}
+                  value={portfolioWeights[etf.ticker] ?? pct}
+                  onChange={(e) =>
+                    setPortfolioWeights((prev) => ({
+                      ...prev,
+                      [etf.ticker]: Number(e.target.value),
+                    }))
+                  }
+                  className="mt-1.5 w-full accent-emerald-600"
+                />
+              </div>
+            ))}
+          </div>
+
+          <div className="grid grid-cols-2 gap-2.5">
+            <div className="rounded-xl border border-black/8 bg-white/80 p-3 dark:border-white/10 dark:bg-black/25">
+              <div className="text-[9px] font-extrabold uppercase tracking-[0.14em] text-slate-500">Gesamt-TER</div>
+              <div className="mt-1 font-mono text-base font-black text-emerald-700 dark:text-emerald-400">
+                {fmtDe(portfolioMixSummary.weightedTer)} % p.a.
+              </div>
+            </div>
+            <div className="rounded-xl border border-black/8 bg-white/80 p-3 dark:border-white/10 dark:bg-black/25">
+              <div className="text-[9px] font-extrabold uppercase tracking-[0.14em] text-slate-500">USA-Anteil Mix</div>
+              <div className="mt-1 font-mono text-base font-black text-slate-900 dark:text-white">
+                {Math.round(portfolioMixSummary.weightedUsa)} %
+              </div>
+            </div>
+            <div className="rounded-xl border border-black/8 bg-white/80 p-3 dark:border-white/10 dark:bg-black/25">
+              <div className="text-[9px] font-extrabold uppercase tracking-[0.14em] text-slate-500">Ø 5J Rendite</div>
+              <div className="mt-1 font-mono text-base font-black text-slate-900 dark:text-white">
+                +{fmtDe(portfolioMixSummary.weightedRet5y, 1)} % p.a.
+              </div>
+            </div>
+            <div className="rounded-xl border border-emerald-500/25 bg-emerald-500/10 p-3 dark:border-emerald-500/30">
+              <div className="text-[9px] font-extrabold uppercase tracking-[0.14em] text-emerald-800 dark:text-emerald-300">
+                {years}J Netto (n. Steuer)
+              </div>
+              <div className="mt-1 font-mono text-base font-black text-emerald-800 dark:text-emerald-300">
+                {fmtEur(portfolioMixSummary.weightedEndNet)}
+              </div>
+            </div>
+          </div>
+        </div>
       </section>
 
       {/* Filterbarer ETF-Katalog (wie Finanzfluss ETF-Suche) */}

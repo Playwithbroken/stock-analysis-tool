@@ -2754,6 +2754,12 @@ function AppContent() {
                   setActiveTab("analyze");
                   handleSearch(ticker);
                 }}
+                onOpenKiXray={(prompt) => {
+                  setIsChatOpen(true);
+                  window.setTimeout(() => {
+                    window.dispatchEvent(new CustomEvent("brokerfreund:chat-prompt", { detail: { prompt } }));
+                  }, 150);
+                }}
               />
             </Suspense>
           </ErrorBoundary>

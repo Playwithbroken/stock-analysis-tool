@@ -1142,6 +1142,65 @@ export default function EdgeDashboardPanel({
         );
       })()}
 
+      {/* KOMPAKTER WATCHLIST-SCHNELLSCAN (Eigene Depot- & Watchlist-Favoriten mit Live-Kurs & 1-Klick-Analyse) */}
+      {(() => {
+        const heldTickers = Array.from(
+          new Set(
+            (portfolios || [])
+              .flatMap((p) => p.holdings || [])
+              .map((h) => String(h.ticker || "").toUpperCase())
+              .filter(Boolean),
+          ),
+        );
+        const scanTickers = heldTickers.length
+          ? heldTickers.slice(0, 8)
+          : ["AAPL", "MSFT", "NVDA", "AVGO", "SAP.DE", "VWCE.DE"];
+        return (
+          <div className="mt-3 rounded-2xl border border-black/8 bg-white/75 px-3.5 py-2.5 dark:border-white/10 dark:bg-white/[0.03]">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-[10px] font-extrabold uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400">
+                ⚡ Watchlist-Schnellscan ({heldTickers.length ? "Dein Depot" : "Top-Favoriten"})
+              </span>
+              <span className="text-[10px] text-slate-400">
+                Klick öffnet sofort Chart + Order-Ticket
+              </span>
+            </div>
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {scanTickers.map((sym) => {
+                const q = quotes?.[sym];
+                const px = typeof q?.price === "number" ? q.price : null;
+                const chg = typeof q?.change_pct === "number" ? q.change_pct : typeof q?.changePct === "number" ? q.changePct : null;
+                return (
+                  <button
+                    key={`qscan-${sym}`}
+                    type="button"
+                    onClick={() => onAnalyzeTicker(sym)}
+                    onMouseEnter={() => onPrefetchTicker?.(sym)}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-black/8 bg-white px-2.5 py-1 text-xs transition hover:border-slate-900 dark:border-white/12 dark:bg-white/5 dark:hover:border-white/30"
+                  >
+                    <span className="font-mono font-black text-slate-900 dark:text-white">{sym}</span>
+                    {px !== null ? (
+                      <span className="font-mono text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                        {formatPrice(px, undefined, sym.endsWith(".DE") ? "EUR" : "USD")}
+                      </span>
+                    ) : null}
+                    {chg !== null ? (
+                      <span
+                        className={`font-mono text-[10px] font-bold ${
+                          chg >= 0 ? "text-emerald-700 dark:text-emerald-400" : "text-rose-700 dark:text-rose-400"
+                        }`}
+                      >
+                        {chg >= 0 ? `+${chg.toFixed(1)}%` : `${chg.toFixed(1)}%`}
+                      </span>
+                    ) : null}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        );
+      })()}
+
       {/* 30-SECOND STRATEGY GUIDE & 8 PRO STRATEGIES SELF-LEARNING BRAIN DRAWER */}
       {showStrategyBrainDrawer ? (
         <div className="mt-5 rounded-[1.5rem] border border-black/8 bg-[#f5f5f7] p-5 shadow-xs dark:border-white/10 dark:bg-white/5">

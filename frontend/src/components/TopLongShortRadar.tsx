@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { ArrowDownRight, ArrowUpRight, Bell, BellRing, Check, RefreshCw, Send } from "lucide-react";
+import { ArrowDownRight, ArrowUpRight, Bell, BellRing, Check, RefreshCw, Send, X, Zap } from "lucide-react";
 import { useCurrency } from "../context/CurrencyContext";
+import ScalableOrderTicket from "./ScalableOrderTicket";
 
 interface RadarSetup {
   ticker: string;
@@ -53,6 +54,7 @@ export function TopLongShortRadar({
   const [armedTickers, setArmedTickers] = useState<Record<string, boolean>>({});
   const [armingTicker, setArmingTicker] = useState<string | null>(null);
   const [paperOpenedTickers, setPaperOpenedTickers] = useState<Record<string, boolean>>({});
+  const [quickTicketSetup, setQuickTicketSetup] = useState<RadarSetup | null>(null);
   const [paperBusyTicker, setPaperBusyTicker] = useState<string | null>(null);
   const [autoPushEnabled, setAutoPushEnabled] = useState<boolean>(() => {
     try {
@@ -340,6 +342,15 @@ export function TopLongShortRadar({
         <div className="mt-3 flex flex-wrap items-center gap-2">
           <button
             type="button"
+            onClick={() => setQuickTicketSetup(setup)}
+            className="inline-flex h-7 items-center gap-1 rounded-lg bg-emerald-600 px-2.5 text-[11px] font-extrabold text-white transition-colors hover:bg-emerald-700"
+            title="Order-Ticket sofort als Overlay öffnen (ohne Seitenwechsel)"
+          >
+            <Zap size={12} />
+            Schnell-Ticket
+          </button>
+          <button
+            type="button"
             onClick={() => onAnalyzeTicker(setup.ticker)}
             className="h-7 rounded-lg bg-slate-900 px-3 text-[11px] font-bold text-white transition-colors hover:bg-black dark:bg-white/15 dark:text-white dark:hover:bg-white/25"
           >
@@ -531,6 +542,61 @@ export function TopLongShortRadar({
           )}
         </div>
       </div>
+      {/* Instant Quick-Order-Ticket Drawer */}
+      {quickTicketSetup ? (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-3 backdrop-blur-sm sm:p-6"
+          onClick={() => setQuickTicketSetup(null)}
+        >
+          <div
+            className="relative max-h-[92vh] w-full max-w-5xl overflow-y-auto rounded-[2rem] bg-[var(--bg-canvas)] p-2 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="mb-2 flex items-center justify-between px-3 pt-2">
+              <span className="inline-flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-[0.16em] text-emerald-700 dark:text-emerald-400">
+                <Zap size={13} />
+                Schnell-Order-Drawer · {quickTicketSetup.ticker} ({quickTicketSetup.direction})
+              </span>
+              <button
+                type="button"
+                onClick={() => setQuickTicketSetup(null)}
+                className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-black/10 bg-white/80 text-slate-700 hover:bg-white dark:border-white/15 dark:bg-white/10 dark:text-white"
+                aria-label="Schnell-Ticket schließen"
+              >
+                <X size={15} />
+              </button>
+            </div>
+            <ScalableOrderTicket
+              ticker={quickTicketSetup.ticker}
+              companyName={quickTicketSetup.name}
+              currentPriceUsd={quickTicketSetup.entry_price || quickTicketSetup.spot_price || 0}
+              sourceCurrency={
+                [".DE", ".F", ".AS", ".PA", ".MI", ".MC"].some((sfx) =>
+                  quickTicketSetup.ticker.toUpperCase().endsWith(sfx),
+                )
+                  ? "EUR"
+                  : "USD"
+              }
+              scoreValue={quickTicketSetup.score}
+              externalPreset={(() => {
+                const entry = Number(quickTicketSetup.entry_price || quickTicketSetup.spot_price || 0);
+                const sl = Number(quickTicketSetup.stop_loss || 0);
+                const stopPct =
+                  entry > 0 && sl > 0
+                    ? Math.max(1.5, Math.min(10.0, (Math.abs(entry - sl) / entry) * 100))
+                    : 3.5;
+                return {
+                  direction: quickTicketSetup.direction,
+                  stopPct: Number(stopPct.toFixed(2)),
+                  rrRatio: Number(quickTicketSetup.rr_ratio || 2.0),
+                  label: `Radar: ${quickTicketSetup.setup_type}`,
+                  ts: Date.now(),
+                };
+              })()}
+            />
+          </div>
+        </div>
+      ) : null}
     </section>
   );
 }

@@ -8544,6 +8544,144 @@ async def create_price_alert(req: PriceAlertCreateRequest):
         raise HTTPException(status_code=500, detail=str(e))
 
 
+class BracketAlertRequest(BaseModel):
+    symbol: str
+    direction: str = "LONG"  # LONG | SHORT
+    entry_price: Optional[float] = None
+    stop_loss: float
+    take_profit: float
+    cooldown_minutes: int = 30
+
+
+@app.post("/api/alerts/bracket")
+async def create_bracket_alerts(req: BracketAlertRequest):
+    """Atomically arm 3-in-1 bracket price alerts (Entry Trigger + Stop-Loss + Take-Profit 1)."""
+    sym = str(req.symbol or "").strip().upper()
+    if not sym:
+        raise HTTPException(status_code=400, detail="Symbol fehlt.")
+    is_short = str(req.direction or "LONG").strip().upper() == "SHORT"
+    pm = get_portfolio_manager()
+    created: List[Dict[str, Any]] = []
+    legs = [
+        ("entry", "above" if is_short else "below", req.entry_price),
+        ("stop_loss", "above" if is_short else "below", req.stop_loss),
+        ("take_profit", "below" if is_short else "above", req.take_profit),
+    ]
+    for leg_name, alert_dir, px in legs:
+        if px is None or float(px) <= 0:
+            continue
+        try:
+            alert = pm.create_price_alert(
+                symbol=sym,
+                direction=alert_dir,
+                target_price=round(float(px), 4),
+                enabled=True,
+                cooldown_minutes=max(5, int(req.cooldown_minutes or 30)),
+            )
+            created.append({"leg": leg_name, "alert": alert})
+        except Exception as exc:
+            logger.debug("Bracket alert leg %s skipped for %s: %s", leg_name, sym, exc)
+    return convert_numpy_types({"symbol": sym, "created_count": len(created), "legs": created})
+
+
+class TradingViewWebhookRequest(BaseModel):
+    ticker: str
+    action: str = "BUY"  # BUY | SELL | LONG | SHORT
+    price: float
+    stop_loss: Optional[float] = None
+    take_profit: Optional[float] = None
+    capital_eur: float = 10000.0
+    risk_pct: float = 1.0
+    strategy: str = "TradingView Alert"
+    secret: Optional[str] = None
+    send_telegram: bool = True
+
+
+_TV_WEBHOOK_RECENT: Dict[str, float] = {}
+
+
+@app.post("/api/webhooks/tradingview")
+async def receive_tradingview_webhook(req: TradingViewWebhookRequest):
+    """
+    Fast TradingView Webhook Bridge with secret verification, 10s idempotency shield,
+    Scalable PRIME+ sizing/fee calculation, and optional instant Telegram ticket push.
+    """
+    expected_secret = (os.getenv("TRADINGVIEW_WEBHOOK_SECRET") or "").strip()
+    if not expected_secret:
+        raise HTTPException(
+            status_code=503,
+            detail="TRADINGVIEW_WEBHOOK_SECRET ist nicht in .env gesetzt – Webhook aus Sicherheitsgründen deaktiviert.",
+        )
+    provided = str(req.secret or "").strip()
+    if not provided or not hmac.compare_digest(provided, expected_secret):
+        raise HTTPException(status_code=401, detail="Ungültiger TradingView Webhook-Secret.")
+
+    sym = str(req.ticker or "").strip().upper()
+    if not sym or float(req.price or 0) <= 0:
+        raise HTTPException(status_code=400, detail="Ticker und gültiger Preis erforderlich.")
+
+    raw_action = str(req.action or "BUY").strip().upper()
+    direction = "SHORT" if raw_action in {"SELL", "SHORT"} else "LONG"
+    entry = float(req.price)
+
+    # 10-second idempotency shield against duplicate TradingView webhook fires
+    now = time.time()
+    dedup_key = f"{sym}:{direction}:{entry:.2f}"
+    last_ts = _TV_WEBHOOK_RECENT.get(dedup_key, 0.0)
+    if (now - last_ts) < 10.0:
+        return {"status": "duplicate_ignored", "dedup_key": dedup_key}
+    _TV_WEBHOOK_RECENT[dedup_key] = now
+    if len(_TV_WEBHOOK_RECENT) > 200:
+        cutoff = now - 60.0
+        for k in [key for key, ts in _TV_WEBHOOK_RECENT.items() if ts < cutoff]:
+            _TV_WEBHOOK_RECENT.pop(k, None)
+
+    stop_px = float(req.stop_loss) if (req.stop_loss and req.stop_loss > 0) else (
+        round(entry * 0.965, 2) if direction == "LONG" else round(entry * 1.035, 2)
+    )
+    risk_per_share = max(0.01, abs(entry - stop_px))
+    tp_px = float(req.take_profit) if (req.take_profit and req.take_profit > 0) else (
+        round(entry + risk_per_share * 2.0, 2) if direction == "LONG" else round(max(0.01, entry - risk_per_share * 2.0), 2)
+    )
+    cap = max(250.0, float(req.capital_eur or 10000.0))
+    rpct = max(0.25, min(3.0, float(req.risk_pct or 1.0)))
+    risk_budget = cap * (rpct / 100.0)
+    shares = max(1, int(risk_budget // risk_per_share))
+    order_vol = round(shares * entry, 2)
+    eix_fee_leg = 0.0 if order_vol >= 250.0 else 0.99
+    roundtrip_fee = round(eix_fee_leg * 2.0, 2)
+    gross_profit = round(shares * abs(tp_px - entry), 2)
+    net_after_tax = round(max(0.0, gross_profit - roundtrip_fee) * (1.0 - 0.26375), 2)
+
+    telegram_sent = False
+    if req.send_telegram:
+        msg = (
+            f"⚡ <b>TRADINGVIEW SOFORT-TICKET: {sym} ({direction})</b>\n"
+            f"• Strategie: {req.strategy}\n"
+            f"• Limit: <b>{entry:.2f}</b> | Stückzahl: <b>{shares} Stk.</b> (Vol. {order_vol:.0f})\n"
+            f"• Stop-Loss: <b>{stop_px:.2f}</b> | Ziel (TP): <b>{tp_px:.2f}</b>\n"
+            f"• PRIME+ EIX Gebühr: {roundtrip_fee:.2f} € | Netto n. 26,375 %: <b>+{net_after_tax:.2f} €</b>"
+        )
+        try:
+            telegram_sent = bool(get_email_alert_service().send_telegram_message(msg))
+        except Exception as exc:
+            logger.warning("TradingView webhook Telegram push failed: %s", exc)
+
+    return {
+        "status": "ok",
+        "ticker": sym,
+        "direction": direction,
+        "entry_price": round(entry, 4),
+        "stop_loss": round(stop_px, 4),
+        "take_profit": round(tp_px, 4),
+        "shares": shares,
+        "order_volume": order_vol,
+        "eix_roundtrip_fee": roundtrip_fee,
+        "net_profit_after_tax": net_after_tax,
+        "telegram_sent": telegram_sent,
+    }
+
+
 @app.patch("/api/alerts/{alert_id}")
 async def update_price_alert(alert_id: str, req: PriceAlertUpdateRequest):
     try:

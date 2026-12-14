@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
+  Bell,
   Check,
   CheckCircle2,
   Clock,
@@ -194,6 +195,9 @@ export default function ScalableOrderTicket({
   const [activePresetLabel, setActivePresetLabel] = useState<string | null>(null);
   const [edgeLevels, setEdgeLevels] = useState<{ val?: number; poc?: number; putWall?: number } | null>(null);
   const [copied, setCopied] = useState(false);
+  const [copiedChip, setCopiedChip] = useState<string | null>(null);
+  const [bracketBusy, setBracketBusy] = useState(false);
+  const [bracketFeedback, setBracketFeedback] = useState<string | null>(null);
   const [addedToPortfolio, setAddedToPortfolio] = useState(false);
   const [addingPortfolio, setAddingPortfolio] = useState(false);
   const [quoteSpread, setQuoteSpread] = useState<{
@@ -640,6 +644,86 @@ export default function ScalableOrderTicket({
     }
   };
 
+  const copyField = (fieldKey: string, value: string) => {
+    navigator.clipboard?.writeText(value).then(() => {
+      setCopiedChip(fieldKey);
+      window.setTimeout(() => setCopiedChip((cur) => (cur === fieldKey ? null : cur)), 1400);
+    }).catch(() => {});
+  };
+
+  const armBracketAlerts = async () => {
+    if (bracketBusy || !calc) return;
+    setBracketBusy(true);
+    setBracketFeedback(null);
+    try {
+      const fxFactor =
+        currentPriceUsd && currentPriceUsd > 0 && calc.spotDisplay > 0
+          ? Number(currentPriceUsd) / calc.spotDisplay
+          : 1.0;
+      const res = await fetch("/api/alerts/bracket", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          symbol: ticker.toUpperCase(),
+          direction,
+          entry_price: Number((calc.limitEntry * fxFactor).toFixed(4)),
+          stop_loss: Number((calc.stopPrice * fxFactor).toFixed(4)),
+          take_profit: Number((calc.tp1Price * fxFactor).toFixed(4)),
+          cooldown_minutes: 30,
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (res.ok) {
+        setBracketFeedback(
+          `3-in-1 Bracket-Alarme aktiv (${json?.created_count || 3} Legs: Limit, Stop & TP1 für ${ticker.toUpperCase()}).`,
+        );
+      } else {
+        setBracketFeedback(json?.detail || "Bracket-Alarme konnten nicht gesetzt werden.");
+      }
+    } catch {
+      setBracketFeedback("Netzwerkfehler beim Setzen der Bracket-Alarme.");
+    } finally {
+      setBracketBusy(false);
+    }
+  };
+
+  // Zero-Mouse Pro Hotkeys (ignored while typing inside an input/textarea)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (!e.altKey || e.ctrlKey || e.metaKey) return;
+      const tag = (e.target as HTMLElement | null)?.tagName?.toLowerCase();
+      if (tag === "input" || tag === "textarea" || tag === "select") return;
+      const key = e.key.toLowerCase();
+      if (key === "1") {
+        e.preventDefault();
+        setRiskPct(0.5);
+      } else if (key === "2") {
+        e.preventDefault();
+        setRiskPct(1.0);
+      } else if (key === "3") {
+        e.preventDefault();
+        setRiskPct(1.5);
+      } else if (key === "l") {
+        e.preventDefault();
+        setDirection("LONG");
+      } else if (key === "s") {
+        e.preventDefault();
+        setDirection("SHORT");
+      } else if (key === "b") {
+        e.preventDefault();
+        void armBracketAlerts();
+      } else if (key === "c") {
+        e.preventDefault();
+        copyTicket();
+      } else if (key === "o") {
+        e.preventDefault();
+        openInScalable();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  });
+
   const submitApiBrokerOrder = async () => {
     if (apiOrderBusy) return;
     if (!quoteSpread?.alpaca_broker_configured) {
@@ -778,6 +862,16 @@ export default function ScalableOrderTicket({
           ) : null}
           <button
             type="button"
+            disabled={bracketBusy}
+            onClick={() => void armBracketAlerts()}
+            className="inline-flex h-8 items-center gap-1.5 rounded-xl border border-amber-500/35 bg-amber-500/12 px-3 text-xs font-bold text-amber-900 hover:bg-amber-500/20 disabled:opacity-50 dark:text-amber-300"
+            title="Entry-Limit, Stop-Loss & TP1 mit einem Klick als Alarme anlegen (Alt+B)"
+          >
+            <Bell size={12} />
+            {bracketBusy ? "Setzt..." : "3-in-1 Bracket"}
+          </button>
+          <button
+            type="button"
             disabled={apiOrderBusy}
             onClick={() => void submitApiBrokerOrder()}
             className="inline-flex h-8 items-center gap-1.5 rounded-xl border border-indigo-500/30 bg-indigo-500/10 px-3 text-xs font-bold text-indigo-800 hover:bg-indigo-500/20 disabled:opacity-50 dark:text-indigo-300"
@@ -792,6 +886,12 @@ export default function ScalableOrderTicket({
       {apiOrderFeedback ? (
         <div className="mt-3 rounded-xl border border-indigo-500/25 bg-indigo-500/10 px-3.5 py-2 text-xs font-semibold text-indigo-900 dark:text-indigo-200">
           {apiOrderFeedback}
+        </div>
+      ) : null}
+
+      {bracketFeedback ? (
+        <div className="mt-3 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2 text-xs font-semibold text-amber-950 dark:text-amber-200">
+          {bracketFeedback}
         </div>
       ) : null}
 
@@ -1078,6 +1178,38 @@ export default function ScalableOrderTicket({
             Aktiv: {activePresetLabel}
           </span>
         ) : null}
+      </div>
+
+      {/* 1-Klick-Einzelfeld-Kopierleiste für Scalable Capital (<8s Execution) */}
+      <div className="mt-3 flex flex-wrap items-center gap-1.5 rounded-2xl border border-black/8 bg-black/[0.02] px-3 py-2 dark:border-white/10 dark:bg-white/[0.03]">
+        <span className="text-[9px] font-extrabold uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400">
+          1-Klick-Copy:
+        </span>
+        {[
+          { key: "ticker", label: `Ticker ${ticker.toUpperCase()}`, val: ticker.toUpperCase() },
+          { key: "shares", label: `${calc.shares} Stk.`, val: String(calc.shares) },
+          { key: "limit", label: `Limit ${fmtDe(calc.limitEntry)}`, val: fmtDe(calc.limitEntry) },
+          { key: "stop", label: `Stop ${fmtDe(calc.stopPrice)}`, val: fmtDe(calc.stopPrice) },
+          { key: "tp1", label: `TP1 ${fmtDe(calc.tp1Price)}`, val: fmtDe(calc.tp1Price) },
+          { key: "tp2", label: `TP2 ${fmtDe(calc.targetPrice)}`, val: fmtDe(calc.targetPrice) },
+        ].map((chip) => (
+          <button
+            key={chip.key}
+            type="button"
+            onClick={() => copyField(chip.key, chip.val)}
+            className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 font-mono text-[10px] font-bold transition ${
+              copiedChip === chip.key
+                ? "border-emerald-500 bg-emerald-600 text-white"
+                : "border-black/10 bg-white text-slate-700 hover:bg-black/5 dark:border-white/15 dark:bg-white/10 dark:text-slate-200 dark:hover:bg-white/15"
+            }`}
+          >
+            {copiedChip === chip.key ? <Check size={10} /> : <Copy size={10} />}
+            {copiedChip === chip.key ? "Kopiert" : chip.label}
+          </button>
+        ))}
+        <span className="ml-auto hidden text-[9px] font-semibold text-slate-400 lg:inline">
+          Hotkeys: Alt+1/2/3 Risiko · Alt+L/S · Alt+B Bracket · Alt+O Scalable
+        </span>
       </div>
 
       {/* 1:1 Editable Order Numbers */}

@@ -207,6 +207,35 @@ class TestTradingUpgradesV2(unittest.TestCase):
         self.assertEqual(tags["PLAN_OK"]["net_pnl_value"], 60.0)
         self.assertEqual(tags["FOMO"]["net_pnl_value"], -45.0)
 
+    def test_tradingview_webhook_secret_sizing_and_dedup(self):
+        import asyncio
+        import os
+        import api
+        from fastapi import HTTPException
+
+        api._TV_WEBHOOK_RECENT.clear()
+        with patch.dict(os.environ, {"TRADINGVIEW_WEBHOOK_SECRET": "tv-secret-xyz"}):
+            # Wrong secret must fail with 401
+            bad_req = api.TradingViewWebhookRequest(
+                ticker="MSFT", action="BUY", price=420.0, stop_loss=410.0, secret="wrong", send_telegram=False
+            )
+            with self.assertRaises(HTTPException) as ctx:
+                asyncio.run(api.receive_tradingview_webhook(bad_req))
+            self.assertEqual(ctx.exception.status_code, 401)
+
+            # Valid request computes PRIME+ sizing and ignores duplicate within 10s
+            ok_req = api.TradingViewWebhookRequest(
+                ticker="MSFT", action="BUY", price=420.0, stop_loss=410.0, capital_eur=10000.0, risk_pct=1.0,
+                secret="tv-secret-xyz", send_telegram=False,
+            )
+            first = asyncio.run(api.receive_tradingview_webhook(ok_req))
+            self.assertEqual(first["status"], "ok")
+            self.assertEqual(first["shares"], 10)  # 100 EUR risk / 10 stop dist
+            self.assertEqual(first["eix_roundtrip_fee"], 0.0)  # 4200 EUR >= 250 EUR
+
+            second = asyncio.run(api.receive_tradingview_webhook(ok_req))
+            self.assertEqual(second["status"], "duplicate_ignored")
+
 
 if __name__ == "__main__":
     unittest.main()

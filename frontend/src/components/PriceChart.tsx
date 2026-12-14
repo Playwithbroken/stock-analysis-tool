@@ -319,7 +319,7 @@ export default function PriceChart({ ticker, onStatsUpdate }: PriceChartProps) {
     fetchJsonWithRetry<any>(
       `/api/trading/mtf-alignment?ticker=${encodeURIComponent(tickerSymbol)}`,
       {},
-      { retries: 0, timeoutMs: 7000 },
+      { retries: 1, timeoutMs: 15000 },
     )
       .then((res) => {
         if (active && res) setMtfAlignment(res);

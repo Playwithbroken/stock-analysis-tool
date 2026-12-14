@@ -1146,20 +1146,21 @@ export default function PaperTradingPanel({ data, onAnalyze, onRefresh }: PaperT
                     Setup-Attribution (Netto-Wirkung nach 26,375 % Steuer)
                   </div>
                   <div className="mt-2 flex flex-wrap gap-2">
-                    {setupPerformance.slice(0, 6).map((row: any) => {
+                    {setupPerformance.slice(0, 6).map((row: any, idx: number) => {
+                      const setupName = String(row.setup_type || row.setup || row.label || "Sonstige");
                       const rawPnl = Number(row.net_pnl_value ?? row.realized_pnl_value ?? 0);
                       const netAfterTax = rawPnl > 0 ? rawPnl * (1 - 0.26375) : rawPnl;
                       const isPos = netAfterTax >= 0;
                       return (
                         <div
-                          key={`attr-${row.setup || row.label}`}
+                          key={`attr-${idx}-${setupName}`}
                           className={`rounded-xl border px-2.5 py-1.5 font-mono text-[11px] ${
                             isPos
                               ? "border-emerald-500/25 bg-emerald-500/[0.07] text-emerald-800 dark:text-emerald-300"
                               : "border-rose-500/25 bg-rose-500/[0.07] text-rose-800 dark:text-rose-300"
                           }`}
                         >
-                          <span className="font-sans font-bold">{row.setup || row.label}</span>{" "}
+                          <span className="font-sans font-bold">{setupName}</span>{" "}
                           <span>({row.trades ?? row.count ?? 0}T)</span>:{" "}
                           <strong>{isPos ? "+" : ""}{money(netAfterTax, currency)}</strong>
                         </div>

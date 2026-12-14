@@ -197,8 +197,19 @@ class PublicSignalService:
             moves = self._compare_positions(latest_positions, previous_positions)
             if not moves:
                 raise ValueError("Empty Berkshire 13F comparison.")
-            for move in moves[:6]:
-                move["ticker"] = self._resolve_ticker(move.get("issuer_name", ""))
+            deduped_moves: List[Dict[str, Any]] = []
+            seen_tickers: set[str] = set()
+            for move in moves[:14]:
+                tkr = self._resolve_ticker(move.get("issuer_name", ""))
+                move["ticker"] = tkr
+                dedup_key = (tkr or str(move.get("issuer_name") or "")).upper().strip()
+                if dedup_key in seen_tickers:
+                    continue
+                seen_tickers.add(dedup_key)
+                deduped_moves.append(move)
+                if len(deduped_moves) >= 6:
+                    break
+            moves = deduped_moves
             latest_meta = self._extract_13f_metadata(latest_13f)
 
             return {

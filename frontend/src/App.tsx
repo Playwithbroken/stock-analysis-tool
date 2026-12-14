@@ -2372,6 +2372,7 @@ function AppContent() {
                   }}
                   onOpenPortfolio={() => selectTab("portfolio")}
                   onOpenMarkets={() => selectTab("discovery")}
+                  compactMode={uiMode === "compact"}
                 />
               </Suspense>
             </ErrorBoundary>
@@ -2454,6 +2455,26 @@ function AppContent() {
               />
             </ErrorBoundary>
 
+            {uiMode === "compact" ? (
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-dashed border-blue-500/35 bg-blue-500/5 px-5 py-4">
+                <div>
+                  <div className="text-xs font-extrabold uppercase tracking-[0.14em] text-blue-600 dark:text-blue-400">
+                    Kompakt-Modus aktiv
+                  </div>
+                  <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-300">
+                    Weltkarte, Geopolitik-Layer und tiefes Morning Briefing sind ausgeblendet, damit du dich auf Trading-Ampel &amp; Top-Setups konzentrieren kannst.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setUiMode("pro")}
+                  className="rounded-xl bg-blue-600 px-4 py-2 text-xs font-bold text-white transition-colors hover:bg-blue-700"
+                >
+                  Profi-Module einblenden (Weltkarte &amp; Briefing)
+                </button>
+              </div>
+            ) : (
+            <>
             <div className="surface-panel flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-black/8 bg-white/85 px-4 py-2.5 dark:border-white/10 dark:bg-[#141416]/90">
               <div className="flex items-center gap-2">
                 <span className="text-[11px] font-extrabold uppercase tracking-[0.18em] text-slate-900 dark:text-white">
@@ -2576,6 +2597,8 @@ function AppContent() {
                 )
                 )}
             </div>
+            </>
+            )}
           </div>
         ) : activeTab === "analyze" ? (
           <>

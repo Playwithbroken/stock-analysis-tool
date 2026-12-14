@@ -55,6 +55,7 @@ interface EdgeDashboardPanelProps {
   onAnalyzeTicker: (ticker: string) => void;
   onOpenPortfolio: () => void;
   onOpenMarkets: () => void;
+  compactMode?: boolean;
 }
 
 interface DecisionRow {
@@ -387,6 +388,7 @@ export default function EdgeDashboardPanel({
   onAnalyzeTicker,
   onOpenPortfolio,
   onOpenMarkets,
+  compactMode = false,
 }: EdgeDashboardPanelProps) {
   const { formatPrice } = useCurrency();
   const rows = useMemo(
@@ -419,14 +421,7 @@ export default function EdgeDashboardPanel({
     }
   };
 
-  const [experienceMode, setExperienceMode] = useState<"beginner" | "pro">(() => {
-    try {
-      const saved = window.localStorage.getItem("bf_ui_experience_mode");
-      return saved === "beginner" ? "beginner" : "pro";
-    } catch {
-      return "pro";
-    }
-  });
+  const experienceMode: "beginner" | "pro" = compactMode ? "beginner" : "pro";
 
   const [isGuestMode, setIsGuestMode] = useState<boolean>(() => {
     try {
@@ -486,15 +481,6 @@ export default function EdgeDashboardPanel({
       setTelegramStatusMessage(`WKN ${wkn} (ISIN: ${isin}) für ${ticker} kopiert! Direkt in Trade Republic / Scalable einfügbar.`);
     } catch {
       setTelegramStatusMessage(`${ticker}: WKN ${wkn} | ISIN ${isin}`);
-    }
-  }
-
-  function toggleExperienceMode(mode: "beginner" | "pro") {
-    setExperienceMode(mode);
-    try {
-      window.localStorage.setItem("bf_ui_experience_mode", mode);
-    } catch {
-      // ignore storage errors
     }
   }
 
@@ -918,34 +904,17 @@ export default function EdgeDashboardPanel({
             <span className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[#6e6e73] dark:text-slate-400">
               Edge Dashboard
             </span>
-            <div className="inline-flex items-center rounded-full border border-black/8 bg-[#f5f5f7] p-0.5 text-[11px] font-medium dark:border-white/12 dark:bg-white/10">
-              <button
-                type="button"
-                onClick={() => toggleExperienceMode("beginner")}
-                className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 transition ${
-                  experienceMode === "beginner"
-                    ? "bg-white text-[#1d1d1f] font-semibold shadow-2xs dark:bg-[#2c2c2e] dark:text-white"
-                    : "text-[#6e6e73] hover:text-[#1d1d1f] dark:text-slate-400"
-                }`}
-                title="Klartext-Ampel ohne Fachchinesisch – perfekt für Einsteiger & schnelle Entscheidungen"
-              >
-                <ShieldCheck size={12} strokeWidth={2} className={experienceMode === "beginner" ? "text-[#0071e3]" : ""} />
-                Einsteiger
-              </button>
-              <button
-                type="button"
-                onClick={() => toggleExperienceMode("pro")}
-                className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 transition ${
-                  experienceMode === "pro"
-                    ? "bg-[#1d1d1f] text-white font-semibold shadow-2xs dark:bg-white dark:text-[#1d1d1f]"
-                    : "text-[#6e6e73] hover:text-[#1d1d1f] dark:text-slate-400"
-                }`}
-                title="Alle institutionellen Metriken (GEX, Volume Profile, AVWAP, Whale Flow)"
-              >
-                <Zap size={12} strokeWidth={2} />
-                Pro
-              </button>
-            </div>
+            <span className="inline-flex items-center gap-1 rounded-full border border-black/8 bg-[#f5f5f7] px-2.5 py-0.5 text-[10px] font-bold text-slate-600 dark:border-white/12 dark:bg-white/10 dark:text-slate-300">
+              {experienceMode === "beginner" ? (
+                <>
+                  <ShieldCheck size={11} className="text-[#0071e3]" /> Kompakt-Ansicht
+                </>
+              ) : (
+                <>
+                  <Zap size={11} className="text-amber-500" /> Profi-Ansicht
+                </>
+              )}
+            </span>
           </div>
           <h2 className="mt-2.5 text-2xl font-semibold tracking-tight text-[#1d1d1f] dark:text-white sm:text-3xl">
             Was jetzt handeln, beobachten oder meiden?

@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from "react";
+import { InfoTooltip } from "./VisualHelpers";
 
 interface WatchItem {
   id?: string;
@@ -1491,8 +1492,9 @@ export default function SignalWatchlistPanel({
                   {/* Relative Strength & AVWAP */}
                   <div className="grid gap-2 sm:grid-cols-2">
                     <div className="rounded-xl border border-black/5 bg-slate-50 p-3">
-                      <div className="text-[10px] font-extrabold uppercase tracking-[0.14em] text-slate-500">
-                        3. Relative Stärke (vs SPY)
+                      <div className="flex items-center text-[10px] font-extrabold uppercase tracking-[0.14em] text-slate-500">
+                        <span>3. Relative Stärke (vs SPY)</span>
+                        <InfoTooltip term="MANSFIELD_RS" />
                       </div>
                       <div className="mt-1 text-xs font-black text-slate-900">
                         {(() => {
@@ -1512,8 +1514,9 @@ export default function SignalWatchlistPanel({
                     </div>
 
                     <div className="rounded-xl border border-black/5 bg-slate-50 p-3">
-                      <div className="text-[10px] font-extrabold uppercase tracking-[0.14em] text-slate-500">
-                        4. Institutional AVWAP
+                      <div className="flex items-center text-[10px] font-extrabold uppercase tracking-[0.14em] text-slate-500">
+                        <span>4. Institutional AVWAP</span>
+                        <InfoTooltip term="AVWAP" />
                       </div>
                       <div className="mt-1 text-xs font-black text-slate-900">
                         {radarData.check?.anchored_vwap?.bias?.includes("BULLISH")

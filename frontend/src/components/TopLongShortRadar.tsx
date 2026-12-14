@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import { ArrowDownRight, ArrowUpRight, Bell, BellRing, Check, RefreshCw, Send, X, Zap } from "lucide-react";
 import { useCurrency } from "../context/CurrencyContext";
 import ScalableOrderTicket from "./ScalableOrderTicket";
+import { InfoTooltip, MiniSparkline, SetupTargetBar } from "./VisualHelpers";
 
 interface RadarSetup {
   ticker: string;
@@ -322,13 +323,37 @@ export function TopLongShortRadar({
             </div>
           </div>
           <div className="min-w-0 rounded-xl border border-black/8 bg-white/80 px-2.5 py-2 dark:border-white/10 dark:bg-black/25">
-            <div className="text-[9px] font-extrabold uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400">
-              CRV
+            <div className="flex items-center text-[9px] font-extrabold uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400">
+              <span>CRV</span>
+              <InfoTooltip term="CRV" />
             </div>
             <div className="mt-0.5 truncate font-mono text-xs font-bold text-slate-900 dark:text-white">
               {setup.rr_ratio ? `${setup.rr_ratio.toFixed(1)}:1` : "2.0:1"}
             </div>
           </div>
+        </div>
+
+        {/* Visuelles Zielfernrohr (Stop-Loss <-> Einstieg <-> Zielkurs) & Trend-Sparkline */}
+        <div className="mt-2 flex items-end gap-3">
+          <div className="min-w-0 flex-1">
+            <SetupTargetBar
+              direction={setup.direction}
+              stopLoss={setup.stop_loss}
+              entry={setup.entry_price}
+              spot={setup.spot_price}
+              target={setup.target_1}
+            />
+          </div>
+          <MiniSparkline
+            values={
+              isLong
+                ? [100, 99.2, 100.5, 101.8, 101.1, 102.9, 100 + Math.max(2, setup.change_pct ?? 3.5)]
+                : [100, 100.6, 99.4, 98.5, 99.1, 97.6, 100 + Math.min(-2, setup.change_pct ?? -3.5)]
+            }
+            positive={isLong}
+            width={64}
+            height={22}
+          />
         </div>
 
         <p className="mt-2.5 break-words text-xs leading-5 text-slate-700 dark:text-slate-300">

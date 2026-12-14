@@ -549,6 +549,20 @@ function AppContent() {
   const [activeTab, setActiveTab] = useState<Tab>(() => {
     return (localStorage.getItem("activeTab") as Tab) || "dashboard";
   });
+  const [uiMode, setUiMode] = useState<"compact" | "pro">(() => {
+    try {
+      return localStorage.getItem("brokerfreund:uiMode") === "compact" ? "compact" : "pro";
+    } catch {
+      return "pro";
+    }
+  });
+  useEffect(() => {
+    try {
+      localStorage.setItem("brokerfreund:uiMode", uiMode);
+    } catch {
+      // ignore storage errors
+    }
+  }, [uiMode]);
   const [analysis, setAnalysis] = useState<AnalysisData | null>(() => {
     const saved = localStorage.getItem("lastAnalysis");
     return saved ? JSON.parse(saved) : null;
@@ -1840,6 +1854,19 @@ function AppContent() {
                 <button
                   type="button"
                   onClick={() => {
+                    setUiMode((prev) => (prev === "compact" ? "pro" : "compact"));
+                    setIsHeaderMenuOpen(false);
+                  }}
+                  className="flex w-full items-center justify-between gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-semibold text-slate-800 hover:bg-black/5 dark:text-slate-100 dark:hover:bg-white/10"
+                >
+                  <span>Ansichtsmodus</span>
+                  <span className="rounded-full bg-blue-500/15 px-2 py-0.5 text-[10px] font-bold text-blue-600 dark:text-blue-400">
+                    {uiMode === "compact" ? "Kompakt" : "Profi"}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
                     setIsHeaderMenuOpen(false);
                     handleInstallApp();
                   }}
@@ -1962,6 +1989,37 @@ function AppContent() {
                     KI Desk
                   </span>
                 </button>
+
+                {/* Kompakt / Profi Toggle */}
+                <div
+                  className="flex h-8 items-center rounded-[0.85rem] bg-[var(--bg-elevated)] p-0.5 ring-1 ring-[var(--line-subtle)]"
+                  title="Kompakt = nur Wichtigstes (Ampel, Chart, Order-Ticket) · Profi = alle Analyse-Module"
+                >
+                  <button
+                    type="button"
+                    onClick={() => setUiMode("compact")}
+                    aria-pressed={uiMode === "compact"}
+                    className={`rounded-[0.65rem] px-2 py-1 text-[10px] font-extrabold uppercase tracking-[0.06em] transition-all ${
+                      uiMode === "compact"
+                        ? "bg-blue-600 text-white shadow-xs"
+                        : "text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white"
+                    }`}
+                  >
+                    Kompakt
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setUiMode("pro")}
+                    aria-pressed={uiMode === "pro"}
+                    className={`rounded-[0.65rem] px-2 py-1 text-[10px] font-extrabold uppercase tracking-[0.06em] transition-all ${
+                      uiMode === "pro"
+                        ? "bg-[#101114] text-white dark:bg-white dark:text-black"
+                        : "text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white"
+                    }`}
+                  >
+                    Profi
+                  </button>
+                </div>
 
                 {/* USD / EUR Toggle */}
                 <div className="flex h-8 items-center rounded-[0.85rem] bg-[var(--bg-elevated)] p-0.5 ring-1 ring-[var(--line-subtle)]">
@@ -2578,6 +2636,8 @@ function AppContent() {
                       onAddHolding={addHolding}
                       onOpenChat={() => setIsChatOpen(true)}
                       onSelectTicker={handleSearch}
+                      compactMode={uiMode === "compact"}
+                      onToggleCompactMode={() => setUiMode((prev) => (prev === "compact" ? "pro" : "compact"))}
                     />
                   </Suspense>
                 </ErrorBoundary>

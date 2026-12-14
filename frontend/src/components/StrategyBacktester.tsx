@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
+import { InfoTooltip } from "./VisualHelpers";
 import {
   CartesianGrid,
   Line,
@@ -337,8 +338,9 @@ export default function StrategyBacktester({
             </div>
 
             <div className="rounded-xl border border-black/8 bg-white/80 p-3 dark:border-white/10 dark:bg-black/25">
-              <div className="text-[9px] font-extrabold uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400">
-                Profit-Faktor
+              <div className="flex items-center text-[9px] font-extrabold uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400">
+                <span>Profit-Faktor</span>
+                <InfoTooltip term="PROFIT_FACTOR" />
               </div>
               <div
                 className={`mt-1 font-mono text-sm font-black ${
@@ -351,8 +353,9 @@ export default function StrategyBacktester({
             </div>
 
             <div className="rounded-xl border border-black/8 bg-white/80 p-3 dark:border-white/10 dark:bg-black/25">
-              <div className="text-[9px] font-extrabold uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400">
-                Expectancy / Trade
+              <div className="flex items-center text-[9px] font-extrabold uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400">
+                <span>Expectancy / Trade</span>
+                <InfoTooltip term="EXPECTANCY" />
               </div>
               <div
                 className={`mt-1 font-mono text-sm font-black ${
@@ -365,8 +368,9 @@ export default function StrategyBacktester({
             </div>
 
             <div className="rounded-xl border border-black/8 bg-white/80 p-3 dark:border-white/10 dark:bg-black/25">
-              <div className="text-[9px] font-extrabold uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400">
-                Max. Drawdown
+              <div className="flex items-center text-[9px] font-extrabold uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400">
+                <span>Max. Drawdown</span>
+                <InfoTooltip term="DRAWDOWN" />
               </div>
               <div className="mt-1 font-mono text-sm font-black text-rose-700 dark:text-rose-400">
                 -{result.max_drawdown_pct.toFixed(2)} %
@@ -408,8 +412,9 @@ export default function StrategyBacktester({
             <div className="mt-4 grid gap-2.5 rounded-2xl border border-black/8 bg-white/75 p-3.5 text-xs dark:border-white/10 dark:bg-white/[0.03] lg:grid-cols-3">
               <div className="rounded-xl border border-black/6 bg-black/[0.02] p-3 dark:border-white/8 dark:bg-black/20">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-[9px] font-extrabold uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400">
-                    System-Qualität (SQN) &amp; Stichprobe
+                  <span className="flex items-center text-[9px] font-extrabold uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400">
+                    <span>System-Qualität (SQN) &amp; Stichprobe</span>
+                    <InfoTooltip term="SQN" />
                   </span>
                   <span
                     className={`rounded-full px-2 py-0.5 font-mono text-[10px] font-black ${
@@ -432,8 +437,10 @@ export default function StrategyBacktester({
               </div>
 
               <div className="rounded-xl border border-black/6 bg-black/[0.02] p-3 dark:border-white/8 dark:bg-black/20">
-                <div className="text-[9px] font-extrabold uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400">
-                  MAE / MFE &amp; Exit-Effizienz
+                <div className="flex items-center text-[9px] font-extrabold uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400">
+                  <span>MAE / MFE &amp; Exit-Effizienz</span>
+                  <InfoTooltip term="MAE" />
+                  <InfoTooltip term="MFE" />
                 </div>
                 <div className="mt-1.5 flex flex-wrap items-center gap-3 font-mono text-xs font-bold text-slate-900 dark:text-white">
                   <span className="text-rose-700 dark:text-rose-400">MAE -{result.honesty_diagnostics.avg_mae_r.toFixed(2)}R</span>

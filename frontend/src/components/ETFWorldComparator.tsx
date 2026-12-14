@@ -9,6 +9,7 @@ import {
   Sparkles,
   X,
 } from "lucide-react";
+import { InfoTooltip, MetricBar, MiniSparkline } from "./VisualHelpers";
 
 export interface EtfCatalogEntry {
   ticker: string;
@@ -670,7 +671,10 @@ export default function ETFWorldComparator({
               <tbody className="divide-y divide-black/6 dark:divide-white/8">
                 {/* TER */}
                 <tr>
-                  <td className="p-3 font-bold text-slate-600 dark:text-slate-300">Kosten (TER p.a.)</td>
+                  <td className="p-3 font-bold text-slate-600 dark:text-slate-300">
+                    Kosten (TER p.a.)
+                    <InfoTooltip term="TER" />
+                  </td>
                   {comparedEtfs.map((etf) => (
                     <td key={etf.ticker} className="p-3 font-mono font-black">
                       <span className={etf.ter === minTer ? "text-emerald-700 dark:text-emerald-400" : "text-slate-900 dark:text-white"}>
@@ -687,7 +691,10 @@ export default function ETFWorldComparator({
 
                 {/* Tracking Difference */}
                 <tr>
-                  <td className="p-3 font-bold text-slate-600 dark:text-slate-300">Tracking-Differenz (TD)</td>
+                  <td className="p-3 font-bold text-slate-600 dark:text-slate-300">
+                    Tracking-Differenz (TD)
+                    <InfoTooltip term="TD" />
+                  </td>
                   {comparedEtfs.map((etf) => (
                     <td key={etf.ticker} className="p-3 font-mono font-bold">
                       <span className={etf.trackingDiff <= 0 ? "text-emerald-700 dark:text-emerald-400" : "text-slate-700 dark:text-slate-300"}>
@@ -703,26 +710,49 @@ export default function ETFWorldComparator({
                 {/* Performance 1J / 3J / 5J */}
                 <tr>
                   <td className="p-3 font-bold text-slate-600 dark:text-slate-300">Rendite (1J / 3J / 5J p.a.)</td>
-                  {comparedEtfs.map((etf) => (
-                    <td key={etf.ticker} className="p-3 font-mono">
-                      <div className="font-black text-slate-900 dark:text-white">
-                        5J: <span className={etf.ret5yPa === maxRet5y ? "text-emerald-700 dark:text-emerald-400" : ""}>+{fmtDe(etf.ret5yPa, 1)} % p.a.</span>
-                        {etf.ret5yPa === maxRet5y ? (
-                          <span className="ml-1.5 inline-flex items-center gap-0.5 rounded-full bg-emerald-500/15 px-1.5 py-0.5 font-sans text-[9px] font-extrabold text-emerald-700 dark:text-emerald-300">
-                            <Award size={9} /> Top 5J
-                          </span>
-                        ) : null}
-                      </div>
-                      <div className="text-[10px] text-slate-500 dark:text-slate-400">
-                        1J: +{fmtDe(etf.ret1y, 1)} % · 3J: +{fmtDe(etf.ret3yPa, 1)} % p.a.
-                      </div>
-                    </td>
-                  ))}
+                  {comparedEtfs.map((etf) => {
+                    const y1 = 100 * (1 + etf.ret5yPa / 100);
+                    const y2 = y1 * (1 + etf.ret5yPa / 100);
+                    const y3 = y2 * (1 + etf.ret3yPa / 100);
+                    const y4 = y3 * (1 + etf.ret3yPa / 100);
+                    const y5 = y4 * (1 + etf.ret1y / 100);
+                    return (
+                      <td key={etf.ticker} className="p-3 font-mono">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="font-black text-slate-900 dark:text-white">
+                            5J: <span className={etf.ret5yPa === maxRet5y ? "text-emerald-700 dark:text-emerald-400" : ""}>+{fmtDe(etf.ret5yPa, 1)} % p.a.</span>
+                            {etf.ret5yPa === maxRet5y ? (
+                              <span className="ml-1.5 inline-flex items-center gap-0.5 rounded-full bg-emerald-500/15 px-1.5 py-0.5 font-sans text-[9px] font-extrabold text-emerald-700 dark:text-emerald-300">
+                                <Award size={9} /> Top 5J
+                              </span>
+                            ) : null}
+                          </div>
+                          <MiniSparkline
+                            values={[100, y1, y2, y3, y4, y5]}
+                            positive={etf.ret5yPa >= 0}
+                            width={56}
+                            height={20}
+                          />
+                        </div>
+                        <MetricBar
+                          value={Math.max(0, etf.ret5yPa)}
+                          max={Math.max(25, maxRet5y || 25)}
+                          colorClass={etf.ret5yPa === maxRet5y ? "bg-emerald-500" : "bg-blue-500"}
+                        />
+                        <div className="mt-1 text-[10px] text-slate-500 dark:text-slate-400">
+                          1J: +{fmtDe(etf.ret1y, 1)} % · 3J: +{fmtDe(etf.ret3yPa, 1)} % p.a.
+                        </div>
+                      </td>
+                    );
+                  })}
                 </tr>
 
                 {/* Risiko / Max Drawdown */}
                 <tr>
-                  <td className="p-3 font-bold text-slate-600 dark:text-slate-300">Max. Drawdown (5J)</td>
+                  <td className="p-3 font-bold text-slate-600 dark:text-slate-300">
+                    Max. Drawdown (5J)
+                    <InfoTooltip term="DRAWDOWN" />
+                  </td>
                   {comparedEtfs.map((etf) => (
                     <td key={etf.ticker} className="p-3 font-mono font-bold text-rose-700 dark:text-rose-400">
                       {fmtDe(etf.maxDrawdownPct, 1)} %
@@ -779,7 +809,10 @@ export default function ETFWorldComparator({
 
                 {/* Deutsche Steuer (§20 InvStG) */}
                 <tr>
-                  <td className="p-3 font-bold text-slate-600 dark:text-slate-300">Steuer (DE · ohne Freibetrag)</td>
+                  <td className="p-3 font-bold text-slate-600 dark:text-slate-300">
+                    Steuer (DE · ohne Freibetrag)
+                    <InfoTooltip term="TEILFREISTELLUNG" />
+                  </td>
                   {comparedEtfs.map((etf) => (
                     <td key={etf.ticker} className="p-3 text-[11px] font-semibold text-slate-700 dark:text-slate-200">
                       {etf.taxNote}

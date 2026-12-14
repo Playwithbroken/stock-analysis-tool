@@ -8,7 +8,8 @@ import InsiderSuperinvestorRadar from "./InsiderSuperinvestorRadar";
 import OptionsIncomeScanner from "./OptionsIncomeScanner";
 import AddHoldingModal from "./AddHoldingModal";
 import { Portfolio, Holding } from "../hooks/usePortfolios";
-import { Plus, Download, FileText, ShieldCheck, ShieldAlert, Ban, AlertTriangle } from "lucide-react";
+import { Plus, Download, FileText, ShieldCheck, ShieldAlert, Ban, AlertTriangle, Sparkles, Layers } from "lucide-react";
+import { InfoTooltip } from "./VisualHelpers";
 // jsPDF and autoTable are dynamically imported inside exportToPDF to keep the initial bundle small
 import { useCurrency } from "../context/CurrencyContext";
 import ETFComparison from "./ETFComparison";
@@ -29,6 +30,8 @@ interface AnalysisResultProps {
   onAddHolding: (portfolioId: string, holding: Holding) => Promise<void> | void;
   onOpenChat: () => void;
   onSelectTicker?: (ticker: string) => void;
+  compactMode?: boolean;
+  onToggleCompactMode?: () => void;
 }
 
 interface SuitabilityCheck {
@@ -179,6 +182,8 @@ export default function AnalysisResult({
   onAddHolding,
   onOpenChat,
   onSelectTicker,
+  compactMode = false,
+  onToggleCompactMode,
 }: AnalysisResultProps) {
   const [isModalOpen, setIsModalOpen] = React.useState(false);
   const [ticketPreset, setTicketPreset] = React.useState<TicketPreset | null>(null);
@@ -985,6 +990,156 @@ export default function AnalysisResult({
             </div>
           ) : null}
 
+          {/* In 10 Sekunden verstehen: 3-Ampel-Kurzcheck & Klartext-Fazit */}
+          {(() => {
+            const rsiVal = Number(data.technical_indicators?.rsi ?? data.analysis?.technical?.rsi);
+            const hasRsi = Number.isFinite(rsiVal);
+            const volAnnual = Number(data.volatility?.volatility_annual);
+            const hasVol = Number.isFinite(volAnnual);
+            const redFlagsCount = Array.isArray(data.risk_audit?.red_flags) ? data.risk_audit.red_flags.length : 0;
+            const dcfUpside = Number(data.dcf_valuation?.upside_pct);
+            const peVal = Number(fundamentals?.pe_ratio);
+            const valStr = String(valuation || "").toLowerCase();
+
+            // 1. Trend-Ampel
+            const trendState: "green" | "amber" | "red" =
+              technicalScore >= 60 ? "green" : technicalScore <= 40 ? "red" : "amber";
+            const trendLabel =
+              trendState === "green"
+                ? "Aufwärtstrend"
+                : trendState === "red"
+                  ? "Abwärtstrend"
+                  : "Seitwärts / Unklar";
+            const trendHint = hasRsi
+              ? rsiVal >= 70
+                ? `RSI ${rsiVal.toFixed(0)} (kurzfristig heiß)`
+                : rsiVal <= 30
+                  ? `RSI ${rsiVal.toFixed(0)} (stark überverkauft)`
+                  : `RSI ${rsiVal.toFixed(0)} (gesund)`
+              : `Technik-Score ${technicalScore}/100`;
+
+            // 2. Bewertungs-Ampel
+            const valuationState: "green" | "amber" | "red" =
+              valStr.includes("undervalued") || valStr.includes("günstig") || (Number.isFinite(dcfUpside) && dcfUpside >= 12)
+                ? "green"
+                : valStr.includes("overvalued") || valStr.includes("teuer") || (Number.isFinite(dcfUpside) && dcfUpside <= -15) || (Number.isFinite(peVal) && peVal > 45)
+                  ? "red"
+                  : "amber";
+            const valuationLabel =
+              valuationState === "green"
+                ? "Günstig"
+                : valuationState === "red"
+                  ? "Teuer / Ambitioniert"
+                  : "Fair bewertet";
+            const valuationHint = Number.isFinite(dcfUpside)
+              ? `Fair-Value ${dcfUpside >= 0 ? "+" : ""}${dcfUpside.toFixed(0)} %`
+              : Number.isFinite(peVal) && peVal > 0
+                ? `KGV ${peVal.toFixed(1)}`
+                : localizeAnalysisLabel(valuation || "Neutral");
+
+            // 3. Risiko-Ampel
+            const riskState: "green" | "amber" | "red" =
+              redFlagsCount >= 3 || (hasVol && volAnnual >= 45)
+                ? "red"
+                : redFlagsCount === 0 && (!hasVol || volAnnual <= 24)
+                  ? "green"
+                  : "amber";
+            const riskLabel =
+              riskState === "green" ? "Niedrig" : riskState === "red" ? "Hoch" : "Mittel";
+            const riskHint = hasVol
+              ? `Schwankung ${volAnnual.toFixed(0)} % p.a. · ${redFlagsCount} Warnung${redFlagsCount === 1 ? "" : "en"}`
+              : `${redFlagsCount} Risikohinweis${redFlagsCount === 1 ? "" : "e"}`;
+
+            // 1-Satz Klartext-Fazit
+            const summarySentence =
+              trendState === "green" && hasRsi && rsiVal >= 70
+                ? `Der Trend von ${data.ticker} ist stark, aber kurzfristig heiß gelaufen (RSI ${rsiVal.toFixed(0)}) — besser auf einen kleinen Rücksetzer warten statt hinterherzuspringen.`
+                : trendState === "green" && valuationState !== "red" && riskState !== "red"
+                  ? `${data.ticker} zeigt einen sauberen Aufwärtstrend bei ${valuationLabel.toLowerCase()}er Bewertung und ${riskLabel.toLowerCase()}em Risiko — solides Umfeld für geplante Einstiege mit Stop-Loss.`
+                  : trendState === "green" && valuationState === "red"
+                    ? `${data.ticker} läuft stark im Aufwärtstrend, ist aber bereits teuer bewertet — nur mit engem Stop-Loss oder kleinerer Positionsgröße handeln.`
+                    : trendState === "red" && valuationState === "green"
+                      ? `${data.ticker} wirkt fundamental günstig, steckt aber noch im Abwärtstrend — erst auf eine Bodenbildung warten, nicht ins fallende Messer greifen.`
+                      : trendState === "red"
+                        ? `${data.ticker} befindet sich im Abwärtstrend mit ${riskLabel.toLowerCase()}em Risiko — aktuell eher beobachten oder nur für erfahrene Short-Setups geeignet.`
+                        : `${data.ticker} bewegt sich seitwärts (${valuationLabel.toLowerCase()}, Risiko ${riskLabel.toLowerCase()}) — ideal für einen Kursalarm an Ausbruchs- oder Unterstützungsmarken.`;
+
+            const dotClass = (s: "green" | "amber" | "red") =>
+              s === "green"
+                ? "bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.65)]"
+                : s === "red"
+                  ? "bg-red-500 shadow-[0_0_8px_rgba(239,68,68,0.65)]"
+                  : "bg-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.65)]";
+
+            const cardClass = (s: "green" | "amber" | "red") =>
+              s === "green"
+                ? "border-emerald-500/20 bg-emerald-500/8 text-emerald-900 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-200"
+                : s === "red"
+                  ? "border-red-500/20 bg-red-500/8 text-red-900 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-200"
+                  : "border-amber-500/20 bg-amber-500/8 text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200";
+
+            return (
+              <section className="surface-panel rounded-[1.6rem] border border-blue-500/20 p-5 shadow-sm">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Sparkles size={15} className="text-blue-500" />
+                    <span className="text-[11px] font-extrabold uppercase tracking-[0.18em] text-blue-600 dark:text-blue-400">
+                      In 10 Sekunden verstehen
+                    </span>
+                  </div>
+                  {onToggleCompactMode ? (
+                    <button
+                      type="button"
+                      onClick={onToggleCompactMode}
+                      className="inline-flex items-center gap-1.5 rounded-full border border-black/10 bg-white/80 px-3 py-1 text-[10px] font-extrabold uppercase tracking-[0.12em] text-slate-700 transition-colors hover:bg-black/5 dark:border-white/15 dark:bg-white/5 dark:text-slate-200 dark:hover:bg-white/10"
+                    >
+                      <Layers size={12} />
+                      {compactMode ? "Kompakt-Ansicht · Profi-Module öffnen" : "Profi-Ansicht · Auf Kompakt kürzen"}
+                    </button>
+                  ) : null}
+                </div>
+
+                <div className="mt-3 grid gap-3 sm:grid-cols-3">
+                  <div className={`rounded-2xl border px-4 py-3 ${cardClass(trendState)}`}>
+                    <div className="flex items-center gap-2 text-[10px] font-extrabold uppercase tracking-[0.16em] opacity-75">
+                      <span className={`h-2.5 w-2.5 rounded-full ${dotClass(trendState)}`} />
+                      <span>1. Trend</span>
+                      <InfoTooltip term="RSI" />
+                    </div>
+                    <div className="mt-1.5 text-base font-black">{trendLabel}</div>
+                    <div className="mt-0.5 text-xs font-semibold opacity-80">{trendHint}</div>
+                  </div>
+
+                  <div className={`rounded-2xl border px-4 py-3 ${cardClass(valuationState)}`}>
+                    <div className="flex items-center gap-2 text-[10px] font-extrabold uppercase tracking-[0.16em] opacity-75">
+                      <span className={`h-2.5 w-2.5 rounded-full ${dotClass(valuationState)}`} />
+                      <span>2. Bewertung</span>
+                    </div>
+                    <div className="mt-1.5 text-base font-black">{valuationLabel}</div>
+                    <div className="mt-0.5 text-xs font-semibold opacity-80">{valuationHint}</div>
+                  </div>
+
+                  <div className={`rounded-2xl border px-4 py-3 ${cardClass(riskState)}`}>
+                    <div className="flex items-center gap-2 text-[10px] font-extrabold uppercase tracking-[0.16em] opacity-75">
+                      <span className={`h-2.5 w-2.5 rounded-full ${dotClass(riskState)}`} />
+                      <span>3. Risiko</span>
+                      <InfoTooltip term="DRAWDOWN" />
+                    </div>
+                    <div className="mt-1.5 text-base font-black">{riskLabel}</div>
+                    <div className="mt-0.5 text-xs font-semibold opacity-80">{riskHint}</div>
+                  </div>
+                </div>
+
+                <div className="mt-3.5 rounded-xl border border-black/6 bg-slate-50/90 px-4 py-3 text-sm font-semibold leading-relaxed text-slate-800 dark:border-white/10 dark:bg-white/[0.04] dark:text-slate-100">
+                  <span className="mr-1.5 text-xs font-black uppercase tracking-wider text-blue-600 dark:text-blue-400">
+                    Klartext-Fazit:
+                  </span>
+                  {summarySentence}
+                </div>
+              </section>
+            );
+          })()}
+
           {/* Risk Audit */}
           {(activeSection === "all" || activeSection === "financials") && data.risk_audit && (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -1057,12 +1212,14 @@ export default function AnalysisResult({
                 portfolios={portfolios}
                 onAddToPortfolio={onAddHolding}
               />
-              <StrategyBacktester ticker={data.ticker} onApplyToTicket={setTicketPreset} />
+              {!compactMode && (
+                <StrategyBacktester ticker={data.ticker} onApplyToTicket={setTicketPreset} />
+              )}
             </>
           )}
 
           {/* Bull vs. Bear Debate Engine */}
-          {(activeSection === "all" || activeSection === "news") && data.bull_bear_debate && (
+          {!compactMode && (activeSection === "all" || activeSection === "news") && data.bull_bear_debate && (
             <BullBearDebate
               debate={data.bull_bear_debate}
               ticker={data.ticker}
@@ -1071,7 +1228,7 @@ export default function AnalysisResult({
           )}
 
           {/* Interactive DCF & Fair-Value Rechner */}
-          {(activeSection === "all" || activeSection === "valuation") && data.dcf_valuation && (
+          {!compactMode && (activeSection === "all" || activeSection === "valuation") && data.dcf_valuation && (
             <DCFValuationModel
               initialData={data.dcf_valuation}
               ticker={data.ticker}
@@ -1082,7 +1239,7 @@ export default function AnalysisResult({
           )}
 
           {/* Insider & Superinvestor Radar */}
-          {(activeSection === "all" || activeSection === "insiders") && data.insider_radar && (
+          {!compactMode && (activeSection === "all" || activeSection === "insiders") && data.insider_radar && (
             <InsiderSuperinvestorRadar
               data={data.insider_radar}
               ticker={data.ticker}
@@ -1092,13 +1249,33 @@ export default function AnalysisResult({
           )}
 
           {/* Options & Stillhalter-Strategie Scanner */}
-          {(activeSection === "all" || activeSection === "chart") && (
+          {!compactMode && (activeSection === "all" || activeSection === "chart") && (
             <OptionsIncomeScanner
               ticker={data.ticker}
               currentPrice={data.price_data?.current_price}
               currency={data.price_data?.currency}
               defaultIvPct={data.volatility?.volatility_annual}
             />
+          )}
+
+          {compactMode && onToggleCompactMode && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-dashed border-blue-500/35 bg-blue-500/5 px-5 py-4">
+              <div>
+                <div className="text-xs font-extrabold uppercase tracking-[0.14em] text-blue-600 dark:text-blue-400">
+                  Kompakt-Modus aktiv
+                </div>
+                <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-300">
+                  Backtester, Bull/Bear-Debatte, DCF-Rechner, Insider-Radar und Options-Scanner sind ausgeblendet, damit du dich auf Chart & Order-Ticket konzentrieren kannst.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={onToggleCompactMode}
+                className="rounded-xl bg-blue-600 px-4 py-2 text-xs font-bold text-white transition-colors hover:bg-blue-700"
+              >
+                Alle Profi-Module anzeigen
+              </button>
+            </div>
           )}
 
           {(activeSection === "all" || activeSection === "valuation") && (

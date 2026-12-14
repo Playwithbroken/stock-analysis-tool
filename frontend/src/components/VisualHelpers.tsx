@@ -164,10 +164,10 @@ export function InfoTooltip({
       ref={containerRef}
       className={`relative inline-flex items-center align-middle ${className}`}
       onPointerEnter={(e) => {
-        if (e.pointerType === "mouse") setOpen(true);
+        if (!isMobileViewport && e.pointerType === "mouse") setOpen(true);
       }}
       onPointerLeave={(e) => {
-        if (e.pointerType === "mouse") setOpen(false);
+        if (!isMobileViewport && e.pointerType === "mouse") setOpen(false);
       }}
     >
       <button

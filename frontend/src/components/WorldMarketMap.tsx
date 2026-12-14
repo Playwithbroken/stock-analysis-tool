@@ -489,6 +489,16 @@ function buildCountryHighlights(items: GeoEvent[]) {
 
 let worldMapSvgPromise: Promise<string> | null = null;
 
+function findCountryIso2(startEl: Element | null): string {
+  let el: Element | null = startEl;
+  while (el && el.tagName?.toLowerCase() !== "svg") {
+    const id = (el.getAttribute("id") || "").trim().toLowerCase();
+    if (/^[a-z]{2}$/.test(id)) return id;
+    el = el.parentElement;
+  }
+  return "";
+}
+
 function loadWorldMapBaseSvg() {
   if (!worldMapSvgPromise) {
     worldMapSvgPromise = fetch(worldMapSvgUrl, { cache: "force-cache" })
@@ -1291,9 +1301,8 @@ export default function WorldMarketMap({
         if (movedDist < 8) {
           const hitEl = document.elementFromPoint(event.clientX, event.clientY);
           if (hitEl && !hitEl.closest("button")) {
-            const countryEl = hitEl.closest("g[id], path[id]");
-            const rawId = countryEl?.getAttribute("id")?.toLowerCase() || "";
-            if (rawId && /^[a-z]{2}$/.test(rawId)) {
+            const rawId = findCountryIso2(hitEl);
+            if (rawId) {
               let name = rawId.toUpperCase();
               if (typeof Intl !== "undefined" && typeof (Intl as any).DisplayNames === "function") {
                 try {
@@ -2036,9 +2045,8 @@ export default function WorldMarketMap({
             onClick={(e) => {
               const target = e.target as Element | null;
               if (target?.closest?.("button")) return;
-              const countryEl = target?.closest?.("g[id], path[id]");
-              const rawId = countryEl?.getAttribute("id")?.toLowerCase() || "";
-              if (rawId && /^[a-z]{2}$/.test(rawId)) {
+              const rawId = findCountryIso2(target);
+              if (rawId) {
                 let name = rawId.toUpperCase();
                 if (typeof Intl !== "undefined" && typeof (Intl as any).DisplayNames === "function") {
                   try {
@@ -2300,9 +2308,8 @@ export default function WorldMarketMap({
                 className="absolute inset-0 rounded-[1.4rem] opacity-95"
                 onMouseMove={(e) => {
                   const target = e.target as Element | null;
-                  const countryEl = target?.closest?.("g[id], path[id]");
-                  const rawId = countryEl?.getAttribute("id")?.toLowerCase() || "";
-                  if (rawId && /^[a-z]{2}$/.test(rawId)) {
+                  const rawId = findCountryIso2(target);
+                  if (rawId) {
                     const rect = e.currentTarget.getBoundingClientRect();
                     let name = rawId.toUpperCase();
                     if (typeof Intl !== "undefined" && typeof (Intl as any).DisplayNames === "function") {
